@@ -76,11 +76,15 @@ class NewsService:
                 item = dict(candidate)
                 need_detail = item.pop("detail", False)
                 if need_detail:
-                    try:
-                        detail = await self.api.post_full(client, item["id"])
-                    except Exception:
-                        logger.warning("帖子详情抓取失败：%s", item.get("id"), exc_info=True)
-                        detail = {}
+                    detail: dict[str, Any] = {}
+                    for _ in range(2):
+                        try:
+                            detail = await self.api.post_full(client, item["id"])
+                            if detail.get("content"):
+                                break
+                        except Exception:
+                            logger.warning("帖子详情抓取失败：%s", item.get("id"), exc_info=True)
+                        await asyncio.sleep(1)
                     item["title"] = detail.get("title") or item.get("title") or ""
                     item["cover"] = detail.get("cover") or item.get("cover") or ""
                     item["created_at"] = detail.get("created_at") or item.get("created_at") or 0
@@ -200,23 +204,31 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
         items = await self.fetch_items(limit=limit)
         logger.info("资讯：抓到 %d 条", len(items))
         # 测试永远推最新一条，不受已读记录影响。
-        fresh = (
-            items[:1]
-            if test
-            else [item for item in items if item["id"] not in seen][:limit]
-        )
+        if test:
+            fresh = items[:1]
+        else:
+            max_age = int(self.section().get("max_age_hours", 48) or 48)
+            deadline = datetime.now().timestamp() - max_age * 3600
+            fresh = [
+                item
+                for item in items
+                if item["id"] not in seen
+                and int(item.get("created_at") or 0) >= deadline
+            ][:limit]
         if not fresh:
             return 0
         targets = subs if not test else ([umo] if umo else subs[:1])
         logger.info("资讯：准备渲染 %d 条，目标 %s", len(fresh), targets)
         for item in fresh:
             image = ""
-            logger.info("资讯：开始渲染 %s", item.get("id"))
-            try:
-                image = await asyncio.wait_for(self.render(item), timeout=90)
-                logger.info("资讯：渲染完成 %s -> %s", item.get("id"), image)
-            except Exception:
-                logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
+            has_body = bool(str(item.get("content") or "").strip())
+            logger.info("资讯：开始渲染 %s（正文 %s）", item.get("id"), "有" if has_body else "空")
+            if has_body or item.get("cover"):
+                try:
+                    image = await asyncio.wait_for(self.render(item), timeout=90)
+                    logger.info("资讯：渲染完成 %s -> %s", item.get("id"), image)
+                except Exception:
+                    logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
             header = self.header_text(item)
             link = "🔗 https://www.miyoushe.com/planet/article/" + str(item["id"])
             chain = MessageChain()
@@ -256,10 +268,11 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
             return False
         item = items[index - 1]
         image = ""
-        try:
-            image = await asyncio.wait_for(self.render(item), timeout=90)
-        except Exception:
-            logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
+        if str(item.get("content") or "").strip() or item.get("cover"):
+            try:
+                image = await asyncio.wait_for(self.render(item), timeout=90)
+            except Exception:
+                logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
         chain = MessageChain()
         chain.chain.append(Plain(self.header_text(item)))
         if image:

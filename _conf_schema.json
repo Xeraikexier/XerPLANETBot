@@ -70,7 +70,13 @@
       "max_items": {
         "description": "每次最多推送条数",
         "type": "int",
-        "default": 5
+        "default": 3
+      },
+      "max_age_hours": {
+        "description": "只推最近多少小时内的资讯",
+        "type": "int",
+        "default": 48,
+        "hint": "防止新订阅的群被历史旧闻刷屏，默认 48 小时"
       }
     }
   }
