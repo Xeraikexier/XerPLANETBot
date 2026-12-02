@@ -210,11 +210,11 @@ class PlanetBot(Star):
 
         key = IMAGE_ALIASES.get(action)
         if key:
-            chain = self._image_chain(key)
-            if chain is None:
+            image_path = self._image_path(key)
+            if not image_path:
                 yield event.plain_result(f"ℹ️ 还没有配置「{key}」的图片。")
             else:
-                yield event.chain_result(chain)
+                yield event.image_result(str(image_path))
             return
 
         yield event.plain_result("没认出这个指令，发 /pl help 看看菜单吧。")
@@ -619,16 +619,15 @@ class PlanetBot(Star):
 
     # ------------------------------------------------------------ 图鉴
 
-    def _image_chain(self, key: str) -> list[Any] | None:
+    def _image_path(self, key: str) -> str:
         directory = Path(__file__).resolve().parent / "images" / key
         if not directory.exists():
-            return None
+            return ""
         files = [
             path
             for path in directory.iterdir()
             if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
         ]
         if not files:
-            return None
-        chosen = random.choice(files)
-        return [Image.fromFileSystem(str(chosen))]
+            return ""
+        return str(random.choice(files))

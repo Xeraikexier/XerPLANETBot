@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.9 - 2026-12-02
+
+### Fixed
+
+- 图鉴指令报 `'list' object has no attribute 'chain'`：之前把图片列表传给 `chain_result`，现在直接返回单张图片路径。
+
 ## Xver 1.1.8 - 2026-12-02
 
 ### Added
