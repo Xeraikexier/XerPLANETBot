@@ -427,7 +427,7 @@ class PlanetBot(Star):
                 yield event.plain_result("没抓到资讯，可能接口暂时不通。")
                 return
             if not index_arg:
-                lines = ["📋 最近 5 条资讯"]
+                lines = [f"📋 最近 {len(items)} 条资讯"]
                 for index, item in enumerate(items, start=1):
                     lines.append(
                         f"{index}. [{item.get('source') or '米游社'}] "

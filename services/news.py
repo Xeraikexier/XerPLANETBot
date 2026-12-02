@@ -194,8 +194,7 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
                 logger.info("资讯：渲染完成 %s -> %s", item.get("id"), image)
             except Exception:
                 logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
-            source = item.get("source") or "米游社"
-            header = f"📰 【{source}】{item.get('title') or ''}"
+            header = self.header_text(item)
             link = "🔗 https://www.miyoushe.com/planet/article/" + str(item["id"])
             chain = MessageChain()
             chain.chain.append(Plain(header))
@@ -213,8 +212,20 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
             await self.plugin.put_kv_data(KV_SEEN, seen[-200:])
         return len(fresh)
 
+    @staticmethod
+    def header_text(item: dict[str, Any]) -> str:
+        source = item.get("source") or "米游社"
+        text = f"📰 【{source}】{item.get('title') or ''}"
+        created = int(item.get("created_at") or 0)
+        if created:
+            when = datetime.fromtimestamp(created).strftime("%m-%d %H:%M")
+            text += f"\n🕐 {when}"
+        return text
+
     async def latest(self, limit: int = 5) -> list[dict[str, Any]]:
-        return await self.fetch_items(limit=limit)
+        items = await self.fetch_items(limit=max(limit, 3))
+        items.sort(key=lambda entry: int(entry.get("created_at") or 0), reverse=True)
+        return items[:limit]
 
     async def send_latest(self, umo: str, index: int = 1) -> bool:
         items = await self.latest(5)
@@ -226,9 +237,8 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
             image = await asyncio.wait_for(self.render(item), timeout=90)
         except Exception:
             logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
-        source = item.get("source") or "米游社"
         chain = MessageChain()
-        chain.chain.append(Plain(f"📰 【{source}】{item.get('title') or ''}"))
+        chain.chain.append(Plain(self.header_text(item)))
         if image:
             chain.chain.append(Image.fromFileSystem(image))
         chain.chain.append(
