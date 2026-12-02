@@ -44,6 +44,9 @@ IMAGE_ALIASES: dict[str, str] = {
 
 HELP_TEXT = """🌱 星布谷地助手
 
+状态
+/pl status　查看版本、实例与后台循环状态
+
 绑定
 /pl 扫码绑定　用米游社 App 扫码绑定账号（60 秒内有效）
 /pl 绑定列表　查看已绑定账号
@@ -221,6 +224,10 @@ class PlanetBot(Star):
 
         if action == "签到":
             yield event.plain_result(await self._manual_sign(event))
+            return
+
+        if action in {"状态", "status", "info"}:
+            yield event.plain_result(await self._status_text())
             return
 
         if action == "友邻":
@@ -469,6 +476,26 @@ class PlanetBot(Star):
                 mark = "✅" if success else "❌"
                 lines.append(f"{index}. {mark} {message}")
         return "\n".join(lines)
+
+    async def _status_text(self) -> str:
+        owner = await self.get_kv_data("loop_owner", {})
+        owner_id = str(owner.get("id") or "无") if isinstance(owner, dict) else "无"
+        beat = float(owner.get("ts") or 0) if isinstance(owner, dict) else 0
+        beat_text = (
+            datetime.fromtimestamp(beat, tz=CHINA_TZ).strftime("%m-%d %H:%M:%S")
+            if beat
+            else "无"
+        )
+        running = bool(self._loop_task and not self._loop_task.done())
+        return "\n".join(
+            [
+                f"版本：{self._version()}",
+                f"当前实例：{self._instance_id or '尚未启动'}",
+                f"后台任务：{'运行中' if running else '未运行'}",
+                f"循环持有者：{owner_id}",
+                f"心跳时间：{beat_text}",
+            ],
+        )
 
     # ------------------------------------------------------------ 友邻
 
