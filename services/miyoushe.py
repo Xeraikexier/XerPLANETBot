@@ -194,7 +194,7 @@ class Miyoushe:
         if code == 0:
             return True, "签到成功"
         message = str(data.get("message") or "签到失败")
-        if code == -5003 or "已签到" in message:
+        if code in (-5003, 1008) or "已签到" in message or "重复打卡" in message:
             return True, "今天已经签过了"
         if code == 1034:
             return False, "触发验证码，稍后再试"
