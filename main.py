@@ -82,6 +82,7 @@ class PlanetBot(Star):
         self.signin = SigninService(self, self.api)
         self.neighbors = NeighborService(self)
         self._loop_task: asyncio.Task[None] | None = None
+        self._instance_id = ""
         logger.info("XerPLANETBot 已加载，版本 %s", self._version())
 
     @staticmethod
@@ -141,8 +142,35 @@ class PlanetBot(Star):
         except Exception:
             logger.debug("配置保存失败", exc_info=True)
 
+    async def terminate(self) -> None:
+        """插件重载/关闭时取消后台任务，避免旧实例继续推送。"""
+
+        if self._loop_task and not self._loop_task.done():
+            self._loop_task.cancel()
+            logger.info("XerPLANETBot 后台任务已取消")
+
+    async def _is_active_owner(self) -> bool:
+        """同一时刻只允许一个实例跑后台循环（防止重载后新旧两份同时推）。"""
+
+        now = datetime.now(CHINA_TZ).timestamp()
+        state = await self.get_kv_data("loop_owner", {})
+        if isinstance(state, dict) and state:
+            owner = str(state.get("id") or "")
+            beat = float(state.get("ts") or 0)
+            if owner and owner != self._instance_id and now - beat < 120:
+                logger.warning(
+                    "检测到另一个实例 %s 仍在运行，本实例后台循环退出",
+                    owner,
+                )
+                return False
+        await self.put_kv_data("loop_owner", {"id": self._instance_id, "ts": now})
+        return True
+
     async def _loop(self) -> None:
+        self._instance_id = f"{id(self)}-{int(datetime.now(CHINA_TZ).timestamp())}"
         while True:
+            if not await self._is_active_owner():
+                return
             try:
                 await self.signin.tick()
             except Exception:

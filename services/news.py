@@ -227,6 +227,9 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
         targets = subs if not test else ([umo] if umo else subs[:1])
         logger.info("资讯：准备渲染 %d 条，目标 %s", len(fresh), targets)
         for item in fresh:
+            if not str(item.get("title") or "").strip():
+                logger.warning("资讯：跳过无标题条目 %s", item.get("id"))
+                continue
             image = ""
             has_body = bool(str(item.get("content") or "").strip())
             logger.info("资讯：开始渲染 %s（正文 %s）", item.get("id"), "有" if has_body else "空")
