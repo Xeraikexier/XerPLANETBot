@@ -77,18 +77,19 @@ class NewsService:
                 need_detail = item.pop("detail", False)
                 if need_detail:
                     detail: dict[str, Any] = {}
-                    for _ in range(2):
+                    for attempt in range(3):
                         try:
                             detail = await self.api.post_full(client, item["id"])
-                            if detail.get("content"):
+                            if detail.get("content") and detail.get("title"):
                                 break
                         except Exception:
                             logger.warning("帖子详情抓取失败：%s", item.get("id"), exc_info=True)
-                        await asyncio.sleep(1)
+                        await asyncio.sleep(0.8 * (attempt + 1))
+                    await asyncio.sleep(0.4)
                     item["title"] = detail.get("title") or item.get("title") or ""
                     item["cover"] = detail.get("cover") or item.get("cover") or ""
                     item["created_at"] = detail.get("created_at") or item.get("created_at") or 0
-                    item["content"] = detail.get("content") or ""
+                    item["content"] = detail.get("content") or item.get("content") or ""
                     if not item["content"] and not item["title"] and not item["cover"]:
                         # 纯图片/无正文的帖子，抓不出内容，跳过，避免推空卡片。
                         logger.info("资讯：跳过无标题无正文的帖子 %s", item.get("id"))

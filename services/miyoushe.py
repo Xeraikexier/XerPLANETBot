@@ -233,6 +233,7 @@ class Miyoushe:
                     "title": str(post.get("subject") or "").strip(),
                     "created_at": int(post.get("created_at") or 0),
                     "cover": str((row.get("image_list") or [{}])[0].get("url") or ""),
+                    "content": str(post.get("content") or ""),
                 },
             )
         return posts
