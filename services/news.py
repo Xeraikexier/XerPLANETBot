@@ -6,7 +6,7 @@ import asyncio
 import base64
 import html
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,8 @@ from astrbot.api.event import MessageChain
 from astrbot.api.message_components import Image, Plain
 
 from .miyoushe import Miyoushe
+
+CHINA_TZ = timezone(timedelta(hours=8))
 
 KV_SUBS = "news_subs"
 KV_SEEN = "news_seen"
@@ -138,7 +140,10 @@ class NewsService:
         cover_html = f"<img class='cover' src='{cover}'/>" if cover else ""
         when = ""
         if item.get("created_at"):
-            when = datetime.fromtimestamp(item["created_at"]).strftime("%Y-%m-%d %H:%M")
+            when = datetime.fromtimestamp(
+                item["created_at"],
+                tz=CHINA_TZ,
+            ).strftime("%Y-%m-%d %H:%M")
         title = html.escape(item.get("title") or "")
         return f"""<html><head><meta charset="utf-8"><style>
 {self._font_css()}
@@ -236,7 +241,7 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
         text = f"📰 【{source}】{item.get('title') or ''}"
         created = int(item.get("created_at") or 0)
         if created:
-            when = datetime.fromtimestamp(created).strftime("%m-%d %H:%M")
+            when = datetime.fromtimestamp(created, tz=CHINA_TZ).strftime("%m-%d %H:%M")
             text += f"\n🕐 {when}"
         return text
 

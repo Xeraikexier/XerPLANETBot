@@ -8,6 +8,7 @@ import json
 import random
 import re
 import time
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -272,11 +273,12 @@ class Miyoushe:
 
     @staticmethod
     def _parse_planet_time(value: Any) -> int:
+        # 官网接口返回的是 UTC 时间，页面展示时才 +8。
         try:
-            parsed = time.strptime(str(value), "%Y-%m-%d %H:%M:%S")
+            parsed = datetime.strptime(str(value), "%Y-%m-%d %H:%M:%S")
         except (TypeError, ValueError):
             return 0
-        return int(time.mktime(parsed))
+        return int(parsed.replace(tzinfo=UTC).timestamp())
 
     async def planet_news(
         self,

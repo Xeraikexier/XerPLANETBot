@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.0.15 - 2026-12-02
+
+### Fixed
+
+- 官网时间显示少 8 小时：接口的 `dtCreateTime` 是 UTC，现在按 UTC 解析、展示时统一转北京时间。
+
 ## Xver 1.0.14 - 2026-12-02
 
 ### Fixed
