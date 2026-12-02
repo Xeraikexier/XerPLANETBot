@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import random
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -72,7 +71,8 @@ class NeighborService:
             options = slot if isinstance(slot, list) else [slot]
             options = [str(item) for item in options if item]
             if options:
-                return random.choice(options)
+                # 同一格里的多个选项是并列关系（随地区差分），不要随机挑一个。
+                return " / ".join(options)
         likes = [str(item) for item in info.get("likes") or [] if item]
         if gifts or not likes:
             return ""
