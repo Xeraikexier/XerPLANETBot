@@ -442,7 +442,7 @@ class PlanetBot(Star):
             return
         if action == "test":
             yield event.plain_result("🧪 正在抓取最新资讯…")
-            count = await self.news.push_once(test=True)
+            count = await self.news.push_once(test=True, umo=umo)
             if count:
                 yield event.plain_result(f"🧪 已推送 {count} 条测试资讯。")
             else:

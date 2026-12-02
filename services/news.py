@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 import re
 from datetime import datetime
@@ -128,7 +129,7 @@ h1{{font-size:30px;line-height:1.4;margin:14px 0 8px;font-weight:900;}}
 
     # ------------------------------------------------------------ 推送
 
-    async def push_once(self, test: bool = False) -> int:
+    async def push_once(self, test: bool = False, umo: str = "") -> int:
         subs = await self.subscriptions()
         if not subs and not test:
             return 0
@@ -140,16 +141,22 @@ h1{{font-size:30px;line-height:1.4;margin:14px 0 8px;font-weight:900;}}
                 return 0
             await self.plugin.put_kv_data(KV_LAST, now)
         seen = await self._seen()
-        items = await self.fetch_items(limit=int(self.section().get("max_items", 5) or 5))
+        limit = 1 if test else int(self.section().get("max_items", 5) or 5)
+        logger.info("资讯：开始抓取，limit=%d", limit)
+        items = await self.fetch_items(limit=limit)
+        logger.info("资讯：抓到 %d 条", len(items))
         fresh = [item for item in items if item["id"] not in seen]
         if not fresh:
             return 0
-        fresh = fresh[: int(self.section().get("max_items", 5) or 5)]
-        targets = subs if not test else subs[:1]
+        fresh = fresh[:limit]
+        targets = subs if not test else ([umo] if umo else subs[:1])
+        logger.info("资讯：准备渲染 %d 条，目标 %s", len(fresh), targets)
         for item in fresh:
             image = ""
+            logger.info("资讯：开始渲染 %s", item.get("id"))
             try:
-                image = await self.render(item)
+                image = await asyncio.wait_for(self.render(item), timeout=90)
+                logger.info("资讯：渲染完成 %s -> %s", item.get("id"), image)
             except Exception:
                 logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
             source = item.get("source") or "米游社"
