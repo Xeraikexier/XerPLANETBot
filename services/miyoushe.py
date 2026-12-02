@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import random
 import re
 import time
 from typing import Any
 
 import httpx
+from astrbot.api import logger
 
 BBS_API = "https://bbs-api.miyoushe.com"
 PASSPORT_API = "https://passport-api.mihoyo.com"
@@ -179,7 +181,15 @@ class Miyoushe:
             headers=self._bbs_headers(cookie, body),
             content=body.encode("utf-8"),
         )
-        data = response.json()
+        try:
+            data = response.json()
+        except ValueError:
+            return False, "接口返回非 JSON"
+        logger.info(
+            "米游社签到响应(gid=%s)：%s",
+            GIDS,
+            json.dumps(data, ensure_ascii=False)[:600],
+        )
         code = data.get("retcode")
         if code == 0:
             return True, "签到成功"

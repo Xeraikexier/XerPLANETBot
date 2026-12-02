@@ -1,5 +1,15 @@
 # Changelog
 
+## Xver 1.0.5 - 2026-12-02
+
+### Added
+
+- `/pl 签到` 增加签到响应日志（gid、retcode、message、data），用于确认星布谷地板块是否真的开了签到。
+
+### Changed
+
+- `/pl 绑定列表` 会把去重后的绑定写回 KV，清掉历史重复账号。
+
 ## Xver 1.0.3 - 2026-12-02
 
 ### Fixed

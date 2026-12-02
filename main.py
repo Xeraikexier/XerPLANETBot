@@ -326,7 +326,10 @@ class PlanetBot(Star):
 
     async def _list(self, event: AstrMessageEvent) -> str:
         qq = event.get_sender_id()
-        rows = (await self._bindings()).get(qq) or []
+        bindings = await self._bindings()
+        # 顺手把去重后的结果写回，清掉历史遗留的重复账号。
+        await self._save_bindings(bindings)
+        rows = bindings.get(qq) or []
         if not rows:
             return "还没有绑定账号，发 /pl 扫码绑定 试试。"
         lines = [f"📋 已绑定 {len(rows)} 个米游社账号"]
