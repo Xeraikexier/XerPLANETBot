@@ -254,7 +254,8 @@ class Miyoushe:
         container = payload.get("post") if isinstance(payload.get("post"), dict) else {}
         post = container.get("post") if isinstance(container.get("post"), dict) else {}
         cover = container.get("cover") if isinstance(container.get("cover"), dict) else {}
-        images = container.get("image_list") if isinstance(container.get("image_list"), list) else []
+        raw_images = container.get("image_list")
+        images = raw_images if isinstance(raw_images, list) else []
         cover_url = str(cover.get("url") or "")
         if not cover_url and images:
             first = images[0] if isinstance(images[0], dict) else {}
