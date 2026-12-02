@@ -85,7 +85,7 @@ class PlanetBot(Star):
         self.signin = SigninService(self, self.api)
         self.neighbors = NeighborService(self)
         self._loop_task: asyncio.Task[None] | None = None
-        self._instance_id = ""
+        self._instance_id = f"{id(self)}-{int(time.time())}"
         logger.info("XerPLANETBot 已加载，版本 %s", self._version())
 
     @staticmethod
@@ -170,7 +170,6 @@ class PlanetBot(Star):
         return True
 
     async def _loop(self) -> None:
-        self._instance_id = f"{id(self)}-{int(datetime.now(CHINA_TZ).timestamp())}"
         while True:
             if not await self._is_active_owner():
                 return
