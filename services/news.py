@@ -89,6 +89,12 @@ class NewsService:
                     item["cover"] = detail.get("cover") or item.get("cover") or ""
                     item["created_at"] = detail.get("created_at") or item.get("created_at") or 0
                     item["content"] = detail.get("content") or ""
+                    if not item["content"] and not item["title"] and not item["cover"]:
+                        # 纯图片/无正文的帖子，抓不出内容，跳过，避免推空卡片。
+                        logger.info("资讯：跳过无标题无正文的帖子 %s", item.get("id"))
+                        continue
+                    if not item["title"]:
+                        item["title"] = "看图"
                 items.append(item)
             items.sort(key=lambda item: int(item.get("created_at") or 0), reverse=True)
             return items
