@@ -1,0 +1,278 @@
+"""米游社接口：扫码登录、社区签到、星布谷地官方版区与官网资讯。"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import random
+import re
+import time
+from typing import Any
+
+import httpx
+
+BBS_API = "https://bbs-api.miyoushe.com"
+PASSPORT_API = "https://passport-api.mihoyo.com"
+QR_CREATE_URL = f"{PASSPORT_API}/account/ma-cn-passport/app/createQRLogin"
+QR_QUERY_URL = f"{PASSPORT_API}/account/ma-cn-passport/app/queryQRLoginStatus"
+SIGN_IN_URL = f"{BBS_API}/apihub/app/api/signIn"
+
+OFFICIAL_FORUM_ID = 949
+GIDS = 10
+GAME_BIZ = "hyg_cn"
+
+PASSPORT_APP_ID = "bll8iq97cem8"
+PASSPORT_APP_VERSION = "2.90.1"
+PASSPORT_APP_UA = f"Mozilla/5.0 miHoYoBBS/{PASSPORT_APP_VERSION} Capture/2.2.0"
+BBS_VERSION = "2.106.2"
+PASSPORT_X4_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
+BBS_SALT = "idMMaGYmVgPzh3wxmWudUXKUPGidO7GM"
+
+MIYOUSHE_UA = (
+    "Mozilla/5.0 (Linux; Android 12; MI 6) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 miHoYoBBS/" + BBS_VERSION
+)
+
+# 官网（planet.mihoyo.com）资讯接口
+PLANET_APP_ID = "26702175a73c4f67"
+PLANET_CONTENT_URL = (
+    "https://act-api-takumi-static.mihoyo.com/content_v2_user/app/"
+    f"{PLANET_APP_ID}/getContentList"
+)
+
+
+def _md5(text: str) -> str:
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
+def ds_v1(salt: str, query: str = "", body: str = "") -> str:
+    t = str(int(time.time()))
+    r = str(random.randint(100001, 200000))
+    sign = _md5(f"salt={salt}&t={t}&r={r}&b={body}&q={query}")
+    return f"{t},{r},{sign}"
+
+
+def ds_x4(body: str = "", query: str = "") -> str:
+    t = str(int(time.time()))
+    r = str(random.randint(100000, 200000))
+    sign = _md5(f"salt={PASSPORT_X4_SALT}&t={t}&r={r}&b={body}&q={query}")
+    return f"{t},{r},{sign}"
+
+
+def _cookie_value(cookie: str, *names: str) -> str:
+    for name in names:
+        match = re.search(rf"(?:^|;\s*){re.escape(name)}=([^;]+)", cookie or "")
+        if match:
+            return match.group(1).strip()
+    return ""
+
+
+class MiyousheError(RuntimeError):
+    pass
+
+
+class Miyoushe:
+    def __init__(self, device_id: str = "") -> None:
+        self.device_id = device_id or str(random.randint(10**17, 10**18 - 1))
+
+    # ------------------------------------------------------------ 扫码登录
+
+    def _passport_headers(self, body: str) -> dict[str, str]:
+        return {
+            "User-Agent": PASSPORT_APP_UA,
+            "Accept": "*/*",
+            "Accept-Language": "zh-cn",
+            "x-rpc-client_type": "3",
+            "x-rpc-app_version": PASSPORT_APP_VERSION,
+            "x-rpc-device_id": self.device_id,
+            "x-rpc-game_biz": "bbs_cn",
+            "x-rpc-app_id": PASSPORT_APP_ID,
+            "x-rpc-sdk_version": PASSPORT_APP_VERSION,
+            "x-rpc-device_model": "Mi 14",
+            "x-rpc-device_name": "Mihoyo Capture",
+            "x-rpc-account_version": PASSPORT_APP_VERSION,
+            "DS": ds_x4(body=body),
+            "Content-Type": "application/json; charset=UTF-8",
+        }
+
+    async def create_qr(self, client: httpx.AsyncClient) -> tuple[str, str]:
+        response = await client.post(
+            QR_CREATE_URL,
+            headers=self._passport_headers("{}"),
+            json={},
+        )
+        data = response.json()
+        if data.get("retcode") != 0:
+            raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
+        payload = data.get("data") or {}
+        url = str(payload.get("url") or "")
+        ticket = str(payload.get("ticket") or "")
+        if not url or not ticket:
+            raise MiyousheError("二维码接口没有返回 url/ticket")
+        return url, ticket
+
+    async def wait_qr(
+        self,
+        client: httpx.AsyncClient,
+        ticket: str,
+        wait_seconds: float = 60.0,
+    ) -> dict[str, str]:
+        started = time.time()
+        while time.time() - started < wait_seconds:
+            body = f'{{"ticket":"{ticket}"}}'
+            response = await client.post(
+                QR_QUERY_URL,
+                headers=self._passport_headers(body),
+                json={"ticket": ticket},
+            )
+            data = response.json()
+            if data.get("retcode") != 0:
+                raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
+            payload = data.get("data") or {}
+            if str(payload.get("status") or "") == "Confirmed":
+                user = payload.get("user_info") or {}
+                tokens = payload.get("tokens") or []
+                stoken = str(tokens[0].get("token") or "") if tokens else ""
+                mid = str(user.get("mid") or "")
+                stuid = str(user.get("aid") or "")
+                if not stoken or not mid or not stuid:
+                    raise MiyousheError("扫码结果缺少 stoken/mid/stuid")
+                return {"stoken": stoken, "mid": mid, "stuid": stuid}
+            await asyncio.sleep(2)
+        raise TimeoutError("扫码超时")
+
+    # ------------------------------------------------------------ 社区签到
+
+    @staticmethod
+    def build_cookie(stuid: str, stoken: str, mid: str) -> str:
+        return f"stuid={stuid};stoken={stoken};mid={mid}"
+
+    def _bbs_headers(self, cookie: str) -> dict[str, str]:
+        return {
+            "Cookie": cookie,
+            "User-Agent": MIYOUSHE_UA,
+            "x-rpc-client_type": "2",
+            "x-rpc-app_version": BBS_VERSION,
+            "x-rpc-sys_version": "12",
+            "x-rpc-channel": "miyousheluodi",
+            "x-rpc-device_id": self.device_id,
+            "x-rpc-device_name": "Xiaomi MI 6",
+            "x-rpc-device_model": "Mi 6",
+            "Referer": "https://app.mihoyo.com",
+            "DS": ds_v1(BBS_SALT),
+        }
+
+    async def sign_in(self, client: httpx.AsyncClient, cookie: str) -> tuple[bool, str]:
+        response = await client.post(
+            SIGN_IN_URL,
+            headers=self._bbs_headers(cookie),
+            json={},
+        )
+        data = response.json()
+        code = data.get("retcode")
+        if code == 0:
+            return True, "签到成功"
+        message = str(data.get("message") or "签到失败")
+        if "已签到" in message:
+            return True, "今天已经签过了"
+        return False, message
+
+    # ------------------------------------------------------------ 官方版区
+
+    async def forum_posts(
+        self,
+        client: httpx.AsyncClient,
+        page_size: int = 20,
+    ) -> list[dict[str, Any]]:
+        response = await client.get(
+            f"{BBS_API}/post/wapi/getForumPostList",
+            params={
+                "forum_id": OFFICIAL_FORUM_ID,
+                "is_good": "false",
+                "is_hot": "false",
+                "page_size": page_size,
+                "sort_type": 1,
+            },
+            headers={"User-Agent": MIYOUSHE_UA, "Referer": "https://www.miyoushe.com/"},
+        )
+        data = response.json()
+        if data.get("retcode") != 0:
+            raise MiyousheError(str(data.get("message") or "帖子接口异常"))
+        posts = []
+        for row in (data.get("data") or {}).get("list") or []:
+            post = row.get("post") or {}
+            if not post.get("post_id"):
+                continue
+            posts.append(
+                {
+                    "id": str(post.get("post_id")),
+                    "title": str(post.get("subject") or "").strip(),
+                    "created_at": int(post.get("created_at") or 0),
+                    "cover": str((row.get("image_list") or [{}])[0].get("url") or ""),
+                },
+            )
+        return posts
+
+    async def post_full(
+        self,
+        client: httpx.AsyncClient,
+        post_id: str,
+    ) -> dict[str, Any]:
+        response = await client.get(
+            f"{BBS_API}/post/wapi/getPostFull",
+            params={"post_id": post_id, "read": 1},
+            headers={"User-Agent": MIYOUSHE_UA, "Referer": "https://www.miyoushe.com/"},
+        )
+        data = response.json()
+        if data.get("retcode") != 0:
+            raise MiyousheError(str(data.get("message") or "帖子详情异常"))
+        payload = data.get("data") or {}
+        post = payload.get("post") or {}
+        return {
+            "id": str(post.get("post_id") or post_id),
+            "title": str(post.get("subject") or "").strip(),
+            "content": str(post.get("content") or ""),
+            "created_at": int(post.get("created_at") or 0),
+            "cover": str((payload.get("cover") or {}).get("url") or ""),
+        }
+
+    # ------------------------------------------------------------ 官网资讯
+
+    @staticmethod
+    def _parse_planet_time(value: Any) -> int:
+        try:
+            parsed = time.strptime(str(value), "%Y-%m-%d %H:%M:%S")
+        except (TypeError, ValueError):
+            return 0
+        return int(time.mktime(parsed))
+
+    async def planet_news(
+        self,
+        client: httpx.AsyncClient,
+        page_size: int = 10,
+    ) -> list[dict[str, Any]]:
+        response = await client.get(
+            PLANET_CONTENT_URL,
+            params={
+                "isPreview": 0,
+                "iChanId": 1262,
+                "iPage": 1,
+                "iPageSize": page_size,
+                "sLangKey": "zh-cn",
+            },
+            headers={"User-Agent": MIYOUSHE_UA},
+        )
+        data = response.json()
+        items = []
+        for row in (data.get("data") or {}).get("list") or []:
+            items.append(
+                {
+                    "id": f"planet-{row.get('iInfoId')}",
+                    "title": str(row.get("sTitle") or "").strip(),
+                    "content": str(row.get("sContent") or ""),
+                    "created_at": self._parse_planet_time(row.get("dtCreateTime")),
+                    "cover": "",
+                    "source": "官网",
+                },
+            )
+        return items

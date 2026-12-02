@@ -1,0 +1,173 @@
+"""资讯推送：米游社官方版区为主，官网补漏，渲染成一张长图发到订阅群。"""
+
+from __future__ import annotations
+
+import html
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+from astrbot.api import logger
+from astrbot.api.event import MessageChain
+from astrbot.api.message_components import Image, Plain
+
+from .miyoushe import Miyoushe
+
+KV_SUBS = "news_subs"
+KV_SEEN = "news_seen"
+KV_LAST = "news_last_at"
+
+
+class NewsService:
+    def __init__(self, plugin: Any, api: Miyoushe) -> None:
+        self.plugin = plugin
+        self.api = api
+
+    @property
+    def config(self) -> Any:
+        return self.plugin.config
+
+    def section(self) -> dict[str, Any]:
+        value = self.config.get("news_push")
+        return value if isinstance(value, dict) else {}
+
+    def enabled(self) -> bool:
+        return bool(self.section().get("enabled", True))
+
+    async def subscriptions(self) -> list[str]:
+        value = await self.plugin.get_kv_data(KV_SUBS, [])
+        return [str(item) for item in value] if isinstance(value, list) else []
+
+    async def _seen(self) -> list[str]:
+        value = await self.plugin.get_kv_data(KV_SEEN, [])
+        return [str(item) for item in value] if isinstance(value, list) else []
+
+    # ------------------------------------------------------------ 抓取
+
+    async def fetch_items(self, limit: int = 10) -> list[dict[str, Any]]:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            items: list[dict[str, Any]] = []
+            try:
+                posts = await self.api.forum_posts(client, page_size=limit)
+                for post in posts:
+                    detail = await self.api.post_full(client, post["id"])
+                    detail["source"] = "米游社"
+                    items.append(detail)
+            except Exception:
+                logger.warning("米游社版区抓取失败", exc_info=True)
+            try:
+                items.extend(await self.api.planet_news(client, page_size=limit))
+            except Exception:
+                logger.warning("官网资讯抓取失败", exc_info=True)
+        items.sort(key=lambda item: item.get("created_at") or 0, reverse=True)
+        return items
+
+    # ------------------------------------------------------------ 渲染
+
+    def _font_css(self) -> str:
+        root = Path(__file__).resolve().parent.parent / "Fonts"
+        rules = []
+        mapping = [("75", 500), ("90", 700), ("105", 900)]
+        for name, weight in mapping:
+            path = root / f"汉仪元隆黑-{name}.ttf"
+            if path.exists():
+                rules.append(
+                    f"@font-face{{font-family:'PlanetNote';font-weight:{weight};"
+                    f"src:url('{path.as_uri()}');}}",
+                )
+        return "".join(rules)
+
+    def build_html(self, item: dict[str, Any]) -> str:
+        content = item.get("content") or ""
+        content = re.sub(
+            r"<(style|script)[^>]*>.*?</\1>",
+            " ",
+            content,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        content = re.sub(r'style="[^"]*"', "", content)
+        cover = item.get("cover") or ""
+        cover_html = f"<img class='cover' src='{cover}'/>" if cover else ""
+        when = ""
+        if item.get("created_at"):
+            when = datetime.fromtimestamp(item["created_at"]).strftime("%Y-%m-%d %H:%M")
+        title = html.escape(item.get("title") or "")
+        return f"""<html><head><meta charset="utf-8"><style>
+{self._font_css()}
+html,body{{margin:0;padding:0;background:#0f1720;color:#e8eef6;
+ font-family:'PlanetNote','Microsoft YaHei',sans-serif;font-weight:500;}}
+.card{{width:900px;padding:36px 44px;box-sizing:border-box;}}
+.tag{{display:inline-block;padding:2px 10px;border-radius:4px;background:#1f2b38;color:#7fd4ff;
+ font-size:14px;font-weight:700;}}
+h1{{font-size:30px;line-height:1.4;margin:14px 0 8px;font-weight:900;}}
+.time{{color:#8fa3b8;font-size:15px;margin-bottom:18px;}}
+.cover{{width:100%;border-radius:8px;margin-bottom:16px;}}
+.content{{font-size:17px;line-height:1.9;}}
+.content img{{max-width:100%;height:auto;}}
+.content p{{margin:8px 0;}}
+.footer{{margin-top:24px;color:#6f8398;font-size:13px;}}
+</style></head><body><div class="card">
+<span class="tag">{html.escape(item.get('source') or '米游社')}</span>
+<h1>{title}</h1>
+<div class="time">{when}</div>
+{cover_html}
+<div class="content">{content}</div>
+<div class="footer">XerPLANETBot · 星布谷地资讯</div>
+</div></body></html>"""
+
+    async def render(self, item: dict[str, Any]) -> str:
+        template = self.build_html(item)
+        return await self.plugin.html_render(
+            template,
+            {},
+            return_url=False,
+            options={"type": "png", "full_page": True},
+        )
+
+    # ------------------------------------------------------------ 推送
+
+    async def push_once(self, test: bool = False) -> int:
+        subs = await self.subscriptions()
+        if not subs and not test:
+            return 0
+        if not test:
+            interval = int(self.section().get("interval_minutes", 15) or 15)
+            last = float(await self.plugin.get_kv_data(KV_LAST, 0) or 0)
+            now = datetime.now().timestamp()
+            if now - last < interval * 60:
+                return 0
+            await self.plugin.put_kv_data(KV_LAST, now)
+        seen = await self._seen()
+        items = await self.fetch_items(limit=int(self.section().get("max_items", 5) or 5))
+        fresh = [item for item in items if item["id"] not in seen]
+        if not fresh:
+            return 0
+        fresh = fresh[: int(self.section().get("max_items", 5) or 5)]
+        targets = subs if not test else subs[:1]
+        for item in fresh:
+            image = ""
+            try:
+                image = await self.render(item)
+            except Exception:
+                logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
+            source = item.get("source") or "米游社"
+            header = f"📰 【{source}】{item.get('title') or ''}"
+            link = "🔗 https://www.miyoushe.com/planet/article/" + str(item["id"])
+            chain = MessageChain()
+            chain.chain.append(Plain(header))
+            if image:
+                chain.chain.append(Image.fromFileSystem(image))
+            chain.chain.append(Plain(link))
+            for umo in targets:
+                try:
+                    await self.plugin.context.send_message(umo, chain)
+                except Exception:
+                    logger.warning("资讯推送失败：%s", umo, exc_info=True)
+            seen.append(item["id"])
+        await self.plugin.put_kv_data(KV_SEEN, seen[-200:])
+        return len(fresh)
+
+
+

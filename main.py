@@ -1,0 +1,374 @@
+"""XerPLANETBot · 星布谷地助手。"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import random
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+import qrcode
+from astrbot.api import AstrBotConfig, logger
+from astrbot.api.event import AstrMessageEvent, MessageChain, filter
+from astrbot.api.message_components import At, Image, Plain
+from astrbot.api.star import Context, Star, register
+
+from .services.miyoushe import Miyoushe
+from .services.news import KV_SUBS, NewsService
+from .services.signin import KV_BINDINGS, SigninService
+
+CHINA_TZ = timezone(timedelta(hours=8))
+MAX_ACCOUNTS = 5
+
+IMAGE_ALIASES: dict[str, str] = {
+    "小栖地": "小栖地",
+    "礼物": "礼物",
+    "赠礼": "礼物",
+    "菜谱": "菜谱",
+    "烹饪": "菜谱",
+    "鲜花": "鲜花",
+    "杂交": "鲜花",
+    "成就": "成就",
+    "菜谱食材": "食材",
+    "食材": "食材",
+    "问苗": "问苗",
+    "星海": "星海",
+    "星海探索": "星海",
+}
+
+HELP_TEXT = """🌱 星布谷地助手
+
+绑定
+/pl 扫码绑定　用米游社 App 扫码绑定账号（60 秒内有效）
+/pl 绑定列表　查看已绑定账号
+/pl 删除账号 <序号>　解除对应账号绑定
+
+签到
+/pl 自动签到 on|off|status　开启/关闭/查看每日签到（管理员）
+
+资讯
+/pl news on|off|status|test　米游社与官网资讯推送（管理员）
+
+图鉴
+/pl 小栖地｜礼物｜菜谱｜鲜花｜成就｜食材｜问苗｜星海　发送对应图片
+
+也支持 /星布谷地 前缀。"""
+
+
+@register(
+    "astrbot_plugin_xer_planetbot",
+    "Xeraikexier",
+    "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
+    "1.0.0",
+)
+class PlanetBot(Star):
+    def __init__(self, context: Context, config: AstrBotConfig) -> None:
+        super().__init__(context)
+        self.config = config
+        self.api = Miyoushe(device_id=str(self._section("base", "device_id") or ""))
+        self.news = NewsService(self, self.api)
+        self.signin = SigninService(self, self.api)
+        self._loop_task: asyncio.Task[None] | None = None
+
+    # ------------------------------------------------------------ 基础
+
+    def _section(self, name: str, key: str = "") -> Any:
+        value = self.config.get(name)
+        if not isinstance(value, dict):
+            return None
+        return value.get(key) if key else value
+
+    @property
+    def data_dir(self) -> Path:
+        return Path(getattr(self, "plugin_data_dir", "") or "data")
+
+    async def _bindings(self) -> dict[str, list[dict[str, Any]]]:
+        value = await self.get_kv_data(KV_BINDINGS, {})
+        return value if isinstance(value, dict) else {}
+
+    async def _save_bindings(self, data: dict[str, list[dict[str, Any]]]) -> None:
+        await self.put_kv_data(KV_BINDINGS, data)
+
+    def _start_loop(self) -> None:
+        if self._loop_task and not self._loop_task.done():
+            return
+        try:
+            self._loop_task = asyncio.create_task(self._loop())
+        except RuntimeError:
+            self._loop_task = None
+
+    def _save_config(self) -> None:
+        try:
+            self.config.save_config()
+        except Exception:
+            logger.debug("配置保存失败", exc_info=True)
+
+    async def _loop(self) -> None:
+        while True:
+            try:
+                await self.signin.tick()
+            except Exception:
+                logger.warning("签到调度异常", exc_info=True)
+            try:
+                if self.news.enabled():
+                    await self.news.push_once()
+            except Exception:
+                logger.warning("资讯调度异常", exc_info=True)
+            await asyncio.sleep(60)
+
+    # ------------------------------------------------------------ 指令入口
+
+    @filter.command("pl", alias={"星布谷地"})
+    async def planet(self, event: AstrMessageEvent):
+        self._start_loop()
+        text = str(event.message_str or "").strip()
+        parts = text.split(maxsplit=1)
+        body = parts[1].strip() if len(parts) > 1 else ""
+        action, _, argument = body.partition(" ")
+        action = action.strip()
+        argument = argument.strip()
+
+        if not action or action in {"help", "帮助", "菜单"}:
+            yield event.plain_result(HELP_TEXT)
+            return
+
+        if action in {"扫码绑定", "绑定", "扫码"}:
+            async for result in self._bind(event):
+                yield result
+            return
+
+        if action in {"绑定列表", "列表"}:
+            yield event.plain_result(await self._list(event))
+            return
+
+        if action in {"删除账号", "解绑", "删除"}:
+            yield event.plain_result(await self._remove(event, argument))
+            return
+
+        if action in {"自动签到", "签到"}:
+            yield event.plain_result(await self._auto_sign(event, argument))
+            return
+
+        if action == "news":
+            async for result in self._news(event, argument):
+                yield result
+            return
+
+        key = IMAGE_ALIASES.get(action)
+        if key:
+            chain = self._image_chain(key)
+            if chain is None:
+                yield event.plain_result(f"ℹ️ 还没有配置「{key}」的图片。")
+            else:
+                yield event.chain_result(chain)
+            return
+
+        yield event.plain_result("没认出这个指令，发 /pl help 看看菜单吧。")
+
+    # ------------------------------------------------------------ 绑定
+
+    async def _bind(self, event: AstrMessageEvent):
+        if not event.get_group_id():
+            yield event.plain_result("这个功能只在群里用哦。")
+            return
+        qq = event.get_sender_id()
+        bindings = await self._bindings()
+        if len(bindings.get(qq) or []) >= MAX_ACCOUNTS:
+            yield event.plain_result(f"最多只能绑定 {MAX_ACCOUNTS} 个账号，先删一个吧。")
+            return
+
+        yield event.plain_result("正在生成米游社二维码，请稍等…")
+        try:
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+                url, ticket = await self.api.create_qr(client)
+                png = self._qr_png(url)
+                path = self._temp_png(png, f"qr-{qq}-{int(time.time())}")
+                chain = MessageChain()
+                chain.chain.append(At(qq=qq))
+                chain.chain.append(Plain(f" 请在 60 秒内用米游社 App 扫码，仅限 @{qq} 本人。"))
+                chain.chain.append(Image.fromFileSystem(str(path)))
+                sent = await event.send(chain)
+                asyncio.create_task(self._recall_later(event, sent, 60))
+
+                info = await self.api.wait_qr(client, ticket, timeout=60)
+        except TimeoutError:
+            yield event.plain_result("二维码已过期，重新发 /pl 扫码绑定 吧。")
+            return
+        except Exception:
+            logger.warning("扫码绑定失败", exc_info=True)
+            yield event.plain_result("生成二维码失败，看下插件日志。")
+            return
+
+        rows = bindings.setdefault(qq, [])
+        rows.append(
+            {
+                "stuid": info["stuid"],
+                "stoken": info["stoken"],
+                "mid": info["mid"],
+                "name": f"米游社账号{len(rows) + 1}",
+                "added_at": datetime.now(CHINA_TZ).isoformat(timespec="seconds"),
+            },
+        )
+        await self._save_bindings(bindings)
+        if event.get_group_id():
+            groups = await self.signin.groups()
+            if event.unified_msg_origin not in groups:
+                groups.append(event.unified_msg_origin)
+                await self.signin.set_groups(groups)
+        yield event.plain_result(
+            f"✅ 绑定成功，当前已绑定 {len(rows)} 个账号。\n"
+            "每日 00:10 会自动签到（需要管理员先开 /pl 自动签到 on）。",
+        )
+
+    @staticmethod
+    def _qr_png(text: str) -> bytes:
+        image = qrcode.make(text)
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    def _temp_png(self, content: bytes, name: str) -> Path:
+        directory = self.data_dir / "generated" / "qrcode"
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{name}.png"
+        path.write_bytes(content)
+        return path
+
+    async def _recall_later(
+        self,
+        event: AstrMessageEvent,
+        sent: Any,
+        delay: int,
+    ) -> None:
+        await asyncio.sleep(delay)
+        message_id = None
+        if isinstance(sent, dict):
+            message_id = sent.get("message_id")
+        else:
+            message_id = getattr(sent, "message_id", None)
+        if not message_id:
+            return
+        try:
+            await event.bot.api.call_action("delete_msg", message_id=message_id)
+        except Exception:
+            logger.debug("二维码撤回失败", exc_info=True)
+
+    async def _list(self, event: AstrMessageEvent) -> str:
+        qq = event.get_sender_id()
+        rows = (await self._bindings()).get(qq) or []
+        if not rows:
+            return "还没有绑定账号，发 /pl 扫码绑定 试试。"
+        lines = [f"📋 已绑定 {len(rows)} 个米游社账号"]
+        for index, row in enumerate(rows, start=1):
+            uid = str(row.get("stuid") or "")
+            masked = uid[:3] + "****" + uid[-2:] if len(uid) > 6 else uid
+            lines.append(f"{index}. {row.get('name') or '米游社账号'}（UID {masked}）")
+        return "\n".join(lines)
+
+    async def _remove(self, event: AstrMessageEvent, argument: str) -> str:
+        qq = event.get_sender_id()
+        bindings = await self._bindings()
+        rows = bindings.get(qq) or []
+        if not rows:
+            return "还没有绑定账号。"
+        if not argument.isdigit():
+            return "用法：/pl 删除账号 <序号>，先看 /pl 绑定列表。"
+        index = int(argument) - 1
+        if index < 0 or index >= len(rows):
+            return f"没有第 {argument} 个账号。"
+        removed = rows.pop(index)
+        await self._save_bindings(bindings)
+        return f"✅ 已解除绑定：{removed.get('name') or '米游社账号'}。"
+
+    # ------------------------------------------------------------ 签到
+
+    async def _auto_sign(self, event: AstrMessageEvent, argument: str) -> str:
+        if event.get_group_id() and not event.is_admin():
+            return "❌ 自动签到开关仅允许群管理员操作。"
+        action = argument.strip().casefold()
+        section = self.config.setdefault("signin", {})
+        groups = await self.signin.groups()
+
+        if action == "on":
+            section["enabled"] = True
+            self._save_config()
+            if event.unified_msg_origin not in groups:
+                groups.append(event.unified_msg_origin)
+                await self.signin.set_groups(groups)
+            hour, minute = self.signin.run_time()
+            return f"✅ 已开启自动签到，每天 {hour:02d}:{minute:02d} 执行。"
+        if action == "off":
+            section["enabled"] = False
+            self._save_config()
+            if event.unified_msg_origin in groups:
+                groups.remove(event.unified_msg_origin)
+                await self.signin.set_groups(groups)
+            return "✅ 已关闭自动签到。"
+        if action == "status":
+            enabled = self.signin.enabled()
+            hour, minute = self.signin.run_time()
+            total = sum(len(rows) for rows in (await self._bindings()).values())
+            return (
+                f"自动签到：{'开启' if enabled else '关闭'}\n"
+                f"执行时间：{hour:02d}:{minute:02d}\n"
+                f"绑定账号总数：{total}"
+            )
+        return "用法：/pl 自动签到 on|off|status"
+
+    # ------------------------------------------------------------ 资讯
+
+    async def _news(self, event: AstrMessageEvent, argument: str):
+        action = argument.strip().casefold()
+        subs = await self.news.subscriptions()
+        umo = event.unified_msg_origin
+
+        if action in {"", "status"}:
+            yield event.plain_result(
+                f"资讯推送：{'本群已订阅' if umo in subs else '本群未订阅'}\n"
+                f"已订阅群数：{len(subs)}",
+            )
+            return
+        if action in {"on", "off", "test"} and event.get_group_id() and not event.is_admin():
+            yield event.plain_result("❌ 资讯开关仅允许群管理员操作。")
+            return
+        if action == "on":
+            if umo not in subs:
+                subs.append(umo)
+                await self.put_kv_data(KV_SUBS, subs)
+            yield event.plain_result("✅ 本群已订阅星布谷地资讯。")
+            return
+        if action == "off":
+            if umo in subs:
+                subs.remove(umo)
+                await self.put_kv_data(KV_SUBS, subs)
+            yield event.plain_result("✅ 已取消本群资讯推送。")
+            return
+        if action == "test":
+            yield event.plain_result("🧪 正在抓取最新资讯…")
+            count = await self.news.push_once(test=True)
+            if count:
+                yield event.plain_result(f"🧪 已推送 {count} 条测试资讯。")
+            else:
+                yield event.plain_result("没有抓到新资讯，可能接口暂时不通。")
+            return
+        yield event.plain_result("用法：/pl news on|off|status|test")
+
+    # ------------------------------------------------------------ 图鉴
+
+    def _image_chain(self, key: str) -> list[Any] | None:
+        directory = Path(__file__).resolve().parent / "images" / key
+        if not directory.exists():
+            return None
+        files = [
+            path
+            for path in directory.iterdir()
+            if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+        ]
+        if not files:
+            return None
+        chosen = random.choice(files)
+        return [Image.fromFileSystem(str(chosen))]

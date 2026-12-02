@@ -1,0 +1,56 @@
+{
+  "base": {
+    "description": "基础设置",
+    "type": "object",
+    "items": {
+      "device_id": {
+        "description": "设备 ID（可留空）",
+        "type": "string",
+        "hint": "留空会自动随机生成，一般不用管",
+        "default": ""
+      }
+    }
+  },
+  "signin": {
+    "description": "每日自动签到",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "总开关",
+        "type": "bool",
+        "default": true
+      },
+      "hour": {
+        "description": "执行小时",
+        "type": "int",
+        "default": 0
+      },
+      "minute": {
+        "description": "执行分钟",
+        "type": "int",
+        "default": 10
+      }
+    }
+  },
+  "news_push": {
+    "description": "星布谷地资讯推送",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "总开关",
+        "type": "bool",
+        "default": true
+      },
+      "interval_minutes": {
+        "description": "检查间隔（分钟）",
+        "type": "int",
+        "default": 15
+      },
+      "max_items": {
+        "description": "每次最多推送条数",
+        "type": "int",
+        "default": 5
+      }
+    }
+  }
+}
