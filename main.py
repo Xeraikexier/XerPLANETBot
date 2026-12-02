@@ -522,7 +522,7 @@ class PlanetBot(Star):
                 return "还没有友邻数据，先往 data/neighbors.json 里加吧。"
             await self.context.send_message(
                 event.unified_msg_origin,
-                [Plain("\n".join(lines))],
+                MessageChain([Plain("\n".join(lines))]),
             )
             return "🧪 已发送今日推荐（测试，不影响正式播报）。"
         return "用法：/pl daily on|off|status|test"

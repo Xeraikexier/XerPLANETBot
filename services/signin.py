@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 from astrbot.api import logger
+from astrbot.api.event import MessageChain
 from astrbot.api.message_components import Plain
 
 from .miyoushe import Miyoushe
@@ -87,7 +88,10 @@ class SigninService:
         if notify:
             for umo in await self.groups():
                 try:
-                    await self.plugin.context.send_message(umo, [Plain(summary)])
+                    await self.plugin.context.send_message(
+                        umo,
+                        MessageChain([Plain(summary)]),
+                    )
                 except Exception:
                     logger.warning("签到汇总发送失败：%s", umo, exc_info=True)
         return {

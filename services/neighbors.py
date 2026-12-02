@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from astrbot.api import logger
+from astrbot.api.event import MessageChain
 from astrbot.api.message_components import Plain
 
 CHINA_TZ = timezone(timedelta(hours=8))
@@ -114,6 +115,9 @@ class NeighborService:
         text = "\n".join(lines)
         for umo in await self.groups():
             try:
-                await self.plugin.context.send_message(umo, [Plain(text)])
+                await self.plugin.context.send_message(
+                    umo,
+                    MessageChain([Plain(text)]),
+                )
             except Exception:
                 logger.warning("每日推荐发送失败：%s", umo, exc_info=True)

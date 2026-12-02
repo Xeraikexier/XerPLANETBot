@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.10 - 2026-12-02
+
+### Fixed
+
+- 每日推荐 test、签到汇总、9:00 播报发送时报 `'list' object has no attribute 'chain'`：`send_message` 需要 `MessageChain`，之前传的是 list，已全部修正。
+
 ## Xver 1.1.9 - 2026-12-02
 
 ### Fixed
