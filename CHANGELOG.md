@@ -1,5 +1,15 @@
 # Changelog
 
+## Xver 1.1.8 - 2026-12-02
+
+### Added
+
+- `/pl daily test`：立即发送一次今日推荐，不影响正式播报。
+
+### Changed
+
+- 每日推荐的标准指令改为 `/pl daily`，`/pl 每日` 仍可用。
+
 ## Xver 1.1.7 - 2026-12-02
 
 ### Fixed

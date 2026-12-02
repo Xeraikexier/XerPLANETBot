@@ -56,7 +56,7 @@ HELP_TEXT = """🌱 星布谷地助手
 友邻
 /pl 友邻　查看友邻名单与今日推荐
 /pl 友邻 云果　查看该友邻的喜好与今天送什么
-/pl 每日 on|off|status　每天 9:00 播报送礼推荐（管理员）
+/pl daily on|off|status|test　每天 9:00 播报送礼推荐（管理员）
 
 资讯
 /pl news on|off|status|test|list [1-5]|doctor　资讯推送、预览与自检（管理员）
@@ -199,7 +199,7 @@ class PlanetBot(Star):
             yield event.plain_result(self._neighbor_text(argument))
             return
 
-        if action == "每日":
+        if action.casefold() in {"每日", "daily"}:
             yield event.plain_result(await self._daily_switch(event, argument))
             return
 
@@ -515,7 +515,17 @@ class PlanetBot(Star):
                 f"时间：{hour:02d}:{minute:02d}\n"
                 f"订阅群数：{len(groups)}"
             )
-        return "用法：/pl 每日 on|off|status"
+        if action in {"test", "测试"}:
+            today = datetime.now(CHINA_TZ).date()
+            lines = self.neighbors.daily_lines(today)
+            if len(lines) <= 1:
+                return "还没有友邻数据，先往 data/neighbors.json 里加吧。"
+            await self.context.send_message(
+                event.unified_msg_origin,
+                [Plain("\n".join(lines))],
+            )
+            return "🧪 已发送今日推荐（测试，不影响正式播报）。"
+        return "用法：/pl daily on|off|status|test"
 
     # ------------------------------------------------------------ 资讯
 
