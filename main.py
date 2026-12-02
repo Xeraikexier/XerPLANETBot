@@ -52,7 +52,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 自动签到 on|off|status　开启/关闭/查看每日签到（管理员）
 
 资讯
-/pl news on|off|status|test　米游社与官网资讯推送（管理员）
+/pl news on|off|status|test|list [1-5]　资讯推送与预览（管理员）
 
 图鉴
 /pl 小栖地｜礼物｜菜谱｜鲜花｜成就｜食材｜问苗｜星海　发送对应图片
@@ -415,9 +415,37 @@ class PlanetBot(Star):
     # ------------------------------------------------------------ 资讯
 
     async def _news(self, event: AstrMessageEvent, argument: str):
-        action = argument.strip().casefold()
+        tokens = argument.split()
+        action = tokens[0].casefold() if tokens else ""
+        index_arg = tokens[1] if len(tokens) > 1 else ""
         subs = await self.news.subscriptions()
         umo = event.unified_msg_origin
+
+        if action in {"list", "列表"}:
+            items = await self.news.latest(5)
+            if not items:
+                yield event.plain_result("没抓到资讯，可能接口暂时不通。")
+                return
+            if not index_arg:
+                lines = ["📋 最近 5 条资讯"]
+                for index, item in enumerate(items, start=1):
+                    lines.append(
+                        f"{index}. [{item.get('source') or '米游社'}] "
+                        f"{item.get('title') or '（无标题）'}",
+                    )
+                lines.append("发 /pl news list <序号> 可以单独出一张图。")
+                yield event.plain_result("\n".join(lines))
+                return
+            if not index_arg.isdigit():
+                yield event.plain_result("用法：/pl news list <1-5>")
+                return
+            yield event.plain_result(f"🧪 正在渲染第 {index_arg} 条…")
+            ok = await self.news.send_latest(umo, int(index_arg))
+            if ok:
+                yield event.plain_result(f"🧪 第 {index_arg} 条已发送。")
+            else:
+                yield event.plain_result("❌ 发送失败，序号超出范围或渲染出错。")
+            return
 
         if action in {"", "status"}:
             yield event.plain_result(
@@ -448,7 +476,7 @@ class PlanetBot(Star):
             else:
                 yield event.plain_result("没有抓到新资讯，可能接口暂时不通。")
             return
-        yield event.plain_result("用法：/pl news on|off|status|test")
+        yield event.plain_result("用法：/pl news on|off|status|test|list [1-5]")
 
     # ------------------------------------------------------------ 图鉴
 

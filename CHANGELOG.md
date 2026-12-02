@@ -1,5 +1,12 @@
 # Changelog
 
+## Xver 1.0.12 - 2026-12-02
+
+### Added
+
+- `/pl news list` 列出最近 5 条资讯，`/pl news list <1-5>` 单独渲染并发送指定条目。
+- `/pl news test` 固定推最新一条，不再受已读记录影响。
+
 ## Xver 1.0.10 - 2026-12-02
 
 ### Changed

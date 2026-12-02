@@ -176,10 +176,14 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
         logger.info("资讯：开始抓取，limit=%d", limit)
         items = await self.fetch_items(limit=limit)
         logger.info("资讯：抓到 %d 条", len(items))
-        fresh = [item for item in items if item["id"] not in seen]
+        # 测试永远推最新一条，不受已读记录影响。
+        fresh = (
+            items[:1]
+            if test
+            else [item for item in items if item["id"] not in seen][:limit]
+        )
         if not fresh:
             return 0
-        fresh = fresh[:limit]
         targets = subs if not test else ([umo] if umo else subs[:1])
         logger.info("资讯：准备渲染 %d 条，目标 %s", len(fresh), targets)
         for item in fresh:
@@ -203,9 +207,39 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
                     await self.plugin.context.send_message(umo, chain)
                 except Exception:
                     logger.warning("资讯推送失败：%s", umo, exc_info=True)
-            seen.append(item["id"])
-        await self.plugin.put_kv_data(KV_SEEN, seen[-200:])
+            if not test:
+                seen.append(item["id"])
+        if not test:
+            await self.plugin.put_kv_data(KV_SEEN, seen[-200:])
         return len(fresh)
+
+    async def latest(self, limit: int = 5) -> list[dict[str, Any]]:
+        return await self.fetch_items(limit=limit)
+
+    async def send_latest(self, umo: str, index: int = 1) -> bool:
+        items = await self.latest(5)
+        if index < 1 or index > len(items):
+            return False
+        item = items[index - 1]
+        image = ""
+        try:
+            image = await asyncio.wait_for(self.render(item), timeout=90)
+        except Exception:
+            logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
+        source = item.get("source") or "米游社"
+        chain = MessageChain()
+        chain.chain.append(Plain(f"📰 【{source}】{item.get('title') or ''}"))
+        if image:
+            chain.chain.append(Image.fromFileSystem(image))
+        chain.chain.append(
+            Plain("🔗 https://www.miyoushe.com/planet/article/" + str(item["id"])),
+        )
+        try:
+            await self.plugin.context.send_message(umo, chain)
+        except Exception:
+            logger.warning("资讯推送失败：%s", umo, exc_info=True)
+            return False
+        return True
 
 
 
