@@ -89,7 +89,22 @@ class PlanetBot(Star):
 
     async def _bindings(self) -> dict[str, list[dict[str, Any]]]:
         value = await self.get_kv_data(KV_BINDINGS, {})
-        return value if isinstance(value, dict) else {}
+        if not isinstance(value, dict):
+            return {}
+        # 同一个人重复扫同一个号时只保留一条，避免签到和列表重复。
+        cleaned: dict[str, list[dict[str, Any]]] = {}
+        for qq, rows in value.items():
+            seen: set[str] = set()
+            unique: list[dict[str, Any]] = []
+            for row in rows if isinstance(rows, list) else []:
+                uid = str(row.get("stuid") or "")
+                if uid and uid in seen:
+                    continue
+                if uid:
+                    seen.add(uid)
+                unique.append(row)
+            cleaned[str(qq)] = unique
+        return cleaned
 
     async def _save_bindings(self, data: dict[str, list[dict[str, Any]]]) -> None:
         await self.put_kv_data(KV_BINDINGS, data)
@@ -209,6 +224,19 @@ class PlanetBot(Star):
             return
 
         rows = bindings.setdefault(qq, [])
+        for row in rows:
+            if str(row.get("stuid")) == info["stuid"]:
+                row.update(
+                    {
+                        "stoken": info["stoken"],
+                        "mid": info["mid"],
+                        "added_at": datetime.now(CHINA_TZ).isoformat(timespec="seconds"),
+                    },
+                )
+                await self._save_bindings(bindings)
+                asyncio.create_task(self._recall_later(event, sent, 0))
+                yield event.plain_result("这个账号已经绑定过，已刷新登录状态。")
+                return
         rows.append(
             {
                 "stuid": info["stuid"],

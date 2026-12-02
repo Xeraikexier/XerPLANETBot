@@ -27,6 +27,7 @@ PASSPORT_APP_UA = f"Mozilla/5.0 miHoYoBBS/{PASSPORT_APP_VERSION} Capture/2.2.0"
 BBS_VERSION = "2.106.2"
 PASSPORT_X4_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
 BBS_SALT = "idMMaGYmVgPzh3wxmWudUXKUPGidO7GM"
+BBS_X6_SALT = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"
 
 MIYOUSHE_UA = (
     "Mozilla/5.0 (Linux; Android 12; MI 6) AppleWebKit/537.36 "
@@ -46,6 +47,13 @@ def _md5(text: str) -> str:
 
 
 def ds_v1(salt: str, query: str = "", body: str = "") -> str:
+    t = str(int(time.time()))
+    r = str(random.randint(100001, 200000))
+    sign = _md5(f"salt={salt}&t={t}&r={r}&b={body}&q={query}")
+    return f"{t},{r},{sign}"
+
+
+def ds_v2(salt: str, body: str = "", query: str = "") -> str:
     t = str(int(time.time()))
     r = str(random.randint(100001, 200000))
     sign = _md5(f"salt={salt}&t={t}&r={r}&b={body}&q={query}")
@@ -147,10 +155,11 @@ class Miyoushe:
     def build_cookie(stuid: str, stoken: str, mid: str) -> str:
         return f"stuid={stuid};stoken={stoken};mid={mid}"
 
-    def _bbs_headers(self, cookie: str) -> dict[str, str]:
+    def _bbs_headers(self, cookie: str, body: str = "") -> dict[str, str]:
         return {
             "Cookie": cookie,
             "User-Agent": MIYOUSHE_UA,
+            "Content-Type": "application/json; charset=UTF-8",
             "x-rpc-client_type": "2",
             "x-rpc-app_version": BBS_VERSION,
             "x-rpc-sys_version": "12",
@@ -159,23 +168,27 @@ class Miyoushe:
             "x-rpc-device_name": "Xiaomi MI 6",
             "x-rpc-device_model": "Mi 6",
             "Referer": "https://app.mihoyo.com",
-            "DS": ds_v1(BBS_SALT),
+            "DS": ds_v2(BBS_X6_SALT, body=body),
         }
 
     async def sign_in(self, client: httpx.AsyncClient, cookie: str) -> tuple[bool, str]:
+        # 社区签到按板块签到，星布谷地板块 gid=10；请求体必须和 DS 里的 b 一致。
+        body = f'{{"gids":"{GIDS}"}}'
         response = await client.post(
             SIGN_IN_URL,
-            headers=self._bbs_headers(cookie),
-            json={},
+            headers=self._bbs_headers(cookie, body),
+            content=body.encode("utf-8"),
         )
         data = response.json()
         code = data.get("retcode")
         if code == 0:
             return True, "签到成功"
         message = str(data.get("message") or "签到失败")
-        if "已签到" in message:
+        if code == -5003 or "已签到" in message:
             return True, "今天已经签过了"
-        return False, message
+        if code == 1034:
+            return False, "触发验证码，稍后再试"
+        return False, f"{message}({code})"
 
     # ------------------------------------------------------------ 官方版区
 

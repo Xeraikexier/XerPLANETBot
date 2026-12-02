@@ -1,5 +1,12 @@
 # Changelog
 
+## Xver 1.0.3 - 2026-12-02
+
+### Fixed
+
+- 社区签到返回 `invalid request`：改用 App 端 `gids` 请求体 + `x6` salt 的 DS v2 签名，按星布谷地板块（gid 10）签到。
+- 同一账号重复扫码不再新增绑定，改为刷新 stoken；列表和签到前也会自动去重。
+
 ## Xver 1.0.2 - 2026-12-02
 
 ### Added
