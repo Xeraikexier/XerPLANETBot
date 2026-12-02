@@ -49,25 +49,43 @@ class NewsService:
     # ------------------------------------------------------------ 抓取
 
     async def fetch_items(self, limit: int = 10) -> list[dict[str, Any]]:
+        # 接口默认按热度返回，取少了会漏掉真正的最新条目，这里每个源多取一些再排序。
+        fetch_size = max(limit, 10)
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-            items: list[dict[str, Any]] = []
+            candidates: list[dict[str, Any]] = []
             try:
-                posts = await self.api.forum_posts(client, page_size=limit)
-                for post in posts:
-                    detail = await self.api.post_full(client, post["id"])
-                    detail["title"] = detail.get("title") or post.get("title") or ""
-                    detail["cover"] = detail.get("cover") or post.get("cover") or ""
-                    detail["created_at"] = detail.get("created_at") or post.get("created_at") or 0
-                    detail["source"] = "米游社"
-                    items.append(detail)
+                posts = await self.api.forum_posts(client, page_size=fetch_size)
+                candidates.extend(
+                    {**post, "source": "米游社", "detail": True} for post in posts
+                )
             except Exception:
                 logger.warning("米游社版区抓取失败", exc_info=True)
             try:
-                items.extend(await self.api.planet_news(client, page_size=limit))
+                candidates.extend(
+                    {**item, "source": "官网", "detail": False}
+                    for item in await self.api.planet_news(client, page_size=fetch_size)
+                )
             except Exception:
                 logger.warning("官网资讯抓取失败", exc_info=True)
-        items.sort(key=lambda item: item.get("created_at") or 0, reverse=True)
-        return items
+
+            candidates.sort(key=lambda item: int(item.get("created_at") or 0), reverse=True)
+            items: list[dict[str, Any]] = []
+            for candidate in candidates[: max(limit, 5)]:
+                item = dict(candidate)
+                need_detail = item.pop("detail", False)
+                if need_detail:
+                    try:
+                        detail = await self.api.post_full(client, item["id"])
+                    except Exception:
+                        logger.warning("帖子详情抓取失败：%s", item.get("id"), exc_info=True)
+                        detail = {}
+                    item["title"] = detail.get("title") or item.get("title") or ""
+                    item["cover"] = detail.get("cover") or item.get("cover") or ""
+                    item["created_at"] = detail.get("created_at") or item.get("created_at") or 0
+                    item["content"] = detail.get("content") or ""
+                items.append(item)
+            items.sort(key=lambda item: int(item.get("created_at") or 0), reverse=True)
+            return items
 
     # ------------------------------------------------------------ 渲染
 
