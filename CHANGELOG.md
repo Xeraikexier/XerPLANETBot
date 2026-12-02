@@ -1,5 +1,15 @@
 # Changelog
 
+## Xver 1.0.2 - 2026-12-02
+
+### Added
+
+- `/pl 签到`：立即给当前用户绑定的所有米游社账号签到，并返回每个账号的结果。
+
+### Fixed
+
+- 二维码改走 OneBot `send_group_msg` 发送，能拿到 `message_id`，扫码成功或超时后可正常撤回。
+
 ## Xver 1.0.1 - 2026-12-02
 
 ### Fixed

@@ -48,6 +48,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 删除账号 <序号>　解除对应账号绑定
 
 签到
+/pl 签到　立即给自己绑定的账号签到
 /pl 自动签到 on|off|status　开启/关闭/查看每日签到（管理员）
 
 资讯
@@ -149,8 +150,12 @@ class PlanetBot(Star):
             yield event.plain_result(await self._remove(event, argument))
             return
 
-        if action in {"自动签到", "签到"}:
+        if action == "自动签到":
             yield event.plain_result(await self._auto_sign(event, argument))
+            return
+
+        if action == "签到":
+            yield event.plain_result(await self._manual_sign(event))
             return
 
         if action == "news":
@@ -191,7 +196,7 @@ class PlanetBot(Star):
                 chain.chain.append(At(qq=qq))
                 chain.chain.append(Plain(f" 请在 60 秒内用米游社 App 扫码，仅限 @{qq} 本人。"))
                 chain.chain.append(Image.fromFileSystem(str(path)))
-                sent = await event.send(chain)
+                sent = await self._send_with_id(event, chain)
                 asyncio.create_task(self._recall_later(event, sent, 60))
 
                 info = await self.api.wait_qr(client, ticket, wait_seconds=60)
@@ -238,6 +243,31 @@ class PlanetBot(Star):
         path = directory / f"{name}.png"
         path.write_bytes(content)
         return path
+
+    async def _send_with_id(self, event: AstrMessageEvent, chain: MessageChain) -> Any:
+        """优先用 OneBot 的 send_group_msg 发送，才能拿到 message_id 撤回。"""
+
+        group_id = event.get_group_id()
+        bot_api = getattr(getattr(event, "bot", None), "api", None)
+        if group_id and bot_api is not None:
+            segments: list[dict[str, Any]] = []
+            for comp in chain.chain:
+                if isinstance(comp, Plain):
+                    segments.append({"type": "text", "data": {"text": comp.text}})
+                elif isinstance(comp, At):
+                    segments.append({"type": "at", "data": {"qq": str(comp.qq)}})
+                elif isinstance(comp, Image):
+                    path = getattr(comp, "file", "") or getattr(comp, "url", "")
+                    segments.append({"type": "image", "data": {"file": str(path)}})
+            try:
+                return await bot_api.call_action(
+                    "send_group_msg",
+                    group_id=int(group_id),
+                    message=segments,
+                )
+            except Exception:
+                logger.warning("send_group_msg 发送失败，退回普通发送", exc_info=True)
+        return await event.send(chain)
 
     async def _recall_later(
         self,
@@ -327,6 +357,29 @@ class PlanetBot(Star):
                 f"绑定账号总数：{total}"
             )
         return "用法：/pl 自动签到 on|off|status"
+
+    async def _manual_sign(self, event: AstrMessageEvent) -> str:
+        qq = event.get_sender_id()
+        rows = (await self._bindings()).get(qq) or []
+        if not rows:
+            return "还没有绑定账号，先发 /pl 扫码绑定。"
+
+        lines = ["📝 米游社签到结果"]
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            for index, row in enumerate(rows, start=1):
+                cookie = Miyoushe.build_cookie(
+                    str(row.get("stuid") or ""),
+                    str(row.get("stoken") or ""),
+                    str(row.get("mid") or ""),
+                )
+                try:
+                    success, message = await self.api.sign_in(client, cookie)
+                except Exception:
+                    success, message = False, "请求异常"
+                    logger.warning("手动签到请求失败", exc_info=True)
+                mark = "✅" if success else "❌"
+                lines.append(f"{index}. {mark} {message}")
+        return "\n".join(lines)
 
     # ------------------------------------------------------------ 资讯
 
