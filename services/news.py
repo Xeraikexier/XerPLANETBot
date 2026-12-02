@@ -54,6 +54,8 @@ class NewsService:
                 posts = await self.api.forum_posts(client, page_size=limit)
                 for post in posts:
                     detail = await self.api.post_full(client, post["id"])
+                    detail["title"] = detail.get("title") or post.get("title") or ""
+                    detail["cover"] = detail.get("cover") or post.get("cover") or ""
                     detail["source"] = "米游社"
                     items.append(detail)
             except Exception:

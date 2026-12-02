@@ -250,13 +250,21 @@ class Miyoushe:
         if data.get("retcode") != 0:
             raise MiyousheError(str(data.get("message") or "帖子详情异常"))
         payload = data.get("data") or {}
-        post = payload.get("post") or {}
+        # 详情接口的结构是 data.post.post，外层还包着 forum / image_list 等。
+        container = payload.get("post") if isinstance(payload.get("post"), dict) else {}
+        post = container.get("post") if isinstance(container.get("post"), dict) else {}
+        cover = container.get("cover") if isinstance(container.get("cover"), dict) else {}
+        images = container.get("image_list") if isinstance(container.get("image_list"), list) else []
+        cover_url = str(cover.get("url") or "")
+        if not cover_url and images:
+            first = images[0] if isinstance(images[0], dict) else {}
+            cover_url = str(first.get("url") or "")
         return {
             "id": str(post.get("post_id") or post_id),
             "title": str(post.get("subject") or "").strip(),
             "content": str(post.get("content") or ""),
             "created_at": int(post.get("created_at") or 0),
-            "cover": str((payload.get("cover") or {}).get("url") or ""),
+            "cover": cover_url,
         }
 
     # ------------------------------------------------------------ 官网资讯
