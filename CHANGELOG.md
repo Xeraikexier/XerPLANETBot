@@ -1,5 +1,12 @@
 # Changelog
 
+## Xver 1.0.1 - 2026-12-02
+
+### Fixed
+
+- 扫码绑定报 `unexpected keyword argument 'timeout'`：调用参数名与函数定义不一致，已统一为 `wait_seconds`。
+- 扫码成功后立即撤回二维码；撤回不到 `message_id` 时写日志而不是静默失败。
+
 ## Xver 1.0.0 - 2026-12-02
 
 ### Added

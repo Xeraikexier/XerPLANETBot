@@ -194,7 +194,7 @@ class PlanetBot(Star):
                 sent = await event.send(chain)
                 asyncio.create_task(self._recall_later(event, sent, 60))
 
-                info = await self.api.wait_qr(client, ticket, timeout=60)
+                info = await self.api.wait_qr(client, ticket, wait_seconds=60)
         except TimeoutError:
             yield event.plain_result("二维码已过期，重新发 /pl 扫码绑定 吧。")
             return
@@ -214,6 +214,7 @@ class PlanetBot(Star):
             },
         )
         await self._save_bindings(bindings)
+        asyncio.create_task(self._recall_later(event, sent, 0))
         if event.get_group_id():
             groups = await self.signin.groups()
             if event.unified_msg_origin not in groups:
@@ -247,15 +248,23 @@ class PlanetBot(Star):
         await asyncio.sleep(delay)
         message_id = None
         if isinstance(sent, dict):
-            message_id = sent.get("message_id")
+            message_id = sent.get("message_id") or (sent.get("data") or {}).get("message_id")
         else:
-            message_id = getattr(sent, "message_id", None)
+            message_id = getattr(sent, "message_id", None) or getattr(sent, "id", None)
+            if message_id is None:
+                message_obj = getattr(sent, "message_obj", None)
+                message_id = getattr(message_obj, "message_id", None)
         if not message_id:
+            logger.warning("二维码撤回跳过：没有拿到 message_id")
             return
         try:
-            await event.bot.api.call_action("delete_msg", message_id=message_id)
+            bot_api = getattr(getattr(event, "bot", None), "api", None)
+            if bot_api is None:
+                logger.warning("二维码撤回跳过：当前平台没有 bot.api")
+                return
+            await bot_api.call_action("delete_msg", message_id=message_id)
         except Exception:
-            logger.debug("二维码撤回失败", exc_info=True)
+            logger.warning("二维码撤回失败", exc_info=True)
 
     async def _list(self, event: AstrMessageEvent) -> str:
         qq = event.get_sender_id()
