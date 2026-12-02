@@ -102,6 +102,20 @@ class NewsService:
             flags=re.IGNORECASE | re.DOTALL,
         )
         content = re.sub(r'style="[^"]*"', "", content)
+        # 长图里不需要可点击链接，也不保留蓝色下划线。
+        content = re.sub(
+            r"<a\b[^>]*>(.*?)</a>",
+            r"\1",
+            content,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        content = re.sub(r"</?u\b[^>]*>", "", content, flags=re.IGNORECASE)
+        content = re.sub(
+            r"text-decoration\s*:\s*underline\s*;?",
+            "",
+            content,
+            flags=re.IGNORECASE,
+        )
         cover = item.get("cover") or ""
         cover_html = f"<img class='cover' src='{cover}'/>" if cover else ""
         when = ""
@@ -123,6 +137,7 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
 .content img{{max-width:100%;height:auto;}}
 .content p{{margin:10px 0;}}
 .content strong{{font-weight:900;}}
+.content a{{color:inherit;text-decoration:none;}}
 .footer{{margin-top:26px;color:#7A664E;font-size:14px;font-weight:700;}}
 </style></head><body><div class="card">
 <span class="tag">{html.escape(item.get('source') or '米游社')}</span>
