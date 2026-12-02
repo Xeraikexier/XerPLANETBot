@@ -58,7 +58,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 每日 on|off|status　每天 9:00 播报送礼推荐（管理员）
 
 资讯
-/pl news on|off|status|test|list [1-5]　资讯推送与预览（管理员）
+/pl news on|off|status|test|list [1-5]|doctor　资讯推送、预览与自检（管理员）
 
 图鉴
 /pl 小栖地｜礼物｜菜谱｜鲜花｜成就｜食材｜问苗｜星海　发送对应图片
@@ -511,6 +511,30 @@ class PlanetBot(Star):
         index_arg = tokens[1] if len(tokens) > 1 else ""
         subs = await self.news.subscriptions()
         umo = event.unified_msg_origin
+
+        if action in {"doctor", "诊断", "自检"}:
+            if event.get_group_id() and not event.is_admin():
+                yield event.plain_result("❌ 自检仅允许群管理员操作。")
+                return
+            items = await self.news.latest(5)
+            if not items:
+                yield event.plain_result("❌ 两个源都没抓到内容，检查服务器网络。")
+                return
+            lines = [f"🩺 资讯自检：抓到 {len(items)} 条"]
+            for index, item in enumerate(items, start=1):
+                created = int(item.get("created_at") or 0)
+                when = (
+                    datetime.fromtimestamp(created, tz=CHINA_TZ).strftime("%m-%d %H:%M")
+                    if created
+                    else "无时间"
+                )
+                body_len = len(str(item.get("content") or ""))
+                lines.append(
+                    f"{index}. [{item.get('source')}] {item.get('title') or '（无标题）'}"
+                    f" | {when} | 正文 {body_len} 字",
+                )
+            yield event.plain_result("\n".join(lines))
+            return
 
         if action in {"list", "列表"}:
             items = await self.news.latest(5)
