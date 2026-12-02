@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import html
 import re
 from datetime import datetime
@@ -56,6 +57,7 @@ class NewsService:
                     detail = await self.api.post_full(client, post["id"])
                     detail["title"] = detail.get("title") or post.get("title") or ""
                     detail["cover"] = detail.get("cover") or post.get("cover") or ""
+                    detail["created_at"] = detail.get("created_at") or post.get("created_at") or 0
                     detail["source"] = "米游社"
                     items.append(detail)
             except Exception:
@@ -69,18 +71,27 @@ class NewsService:
 
     # ------------------------------------------------------------ 渲染
 
+    _font_cache: str = ""
+
     def _font_css(self) -> str:
+        """字体转 base64 内嵌，避免 file:// 被渲染环境拦截。"""
+
+        if NewsService._font_cache:
+            return NewsService._font_cache
         root = Path(__file__).resolve().parent.parent / "Fonts"
         rules = []
-        mapping = [("75", 500), ("90", 700), ("105", 900)]
+        mapping = [("75", 400), ("90", 700), ("105", 900)]
         for name, weight in mapping:
             path = root / f"汉仪元隆黑-{name}.ttf"
-            if path.exists():
-                rules.append(
-                    f"@font-face{{font-family:'PlanetNote';font-weight:{weight};"
-                    f"src:url('{path.as_uri()}');}}",
-                )
-        return "".join(rules)
+            if not path.exists():
+                continue
+            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+            rules.append(
+                f"@font-face{{font-family:'PlanetNote';font-weight:{weight};"
+                f"src:url(data:font/ttf;base64,{encoded}) format('truetype');}}",
+            )
+        NewsService._font_cache = "".join(rules)
+        return NewsService._font_cache
 
     def build_html(self, item: dict[str, Any]) -> str:
         content = item.get("content") or ""
@@ -99,23 +110,26 @@ class NewsService:
         title = html.escape(item.get("title") or "")
         return f"""<html><head><meta charset="utf-8"><style>
 {self._font_css()}
-html,body{{margin:0;padding:0;background:#0f1720;color:#e8eef6;
- font-family:'PlanetNote','Microsoft YaHei',sans-serif;font-weight:500;}}
-.card{{width:900px;padding:36px 44px;box-sizing:border-box;}}
-.tag{{display:inline-block;padding:2px 10px;border-radius:4px;background:#1f2b38;color:#7fd4ff;
- font-size:14px;font-weight:700;}}
-h1{{font-size:30px;line-height:1.4;margin:14px 0 8px;font-weight:900;}}
-.time{{color:#8fa3b8;font-size:15px;margin-bottom:18px;}}
-.cover{{width:100%;border-radius:8px;margin-bottom:16px;}}
-.content{{font-size:17px;line-height:1.9;}}
+html,body{{margin:0;padding:0;background:#E2DAC7;color:#5A4632;
+ font-family:'PlanetNote','Microsoft YaHei',sans-serif;font-weight:400;}}
+.card{{width:900px;padding:36px 44px;box-sizing:border-box;background:#E2DAC7;}}
+.tag{{display:inline-block;padding:3px 12px;border-radius:4px;background:#5A4632;color:#E2DAC7;
+ font-size:15px;font-weight:700;}}
+h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2F20;}}
+.time{{color:#6B5741;font-size:16px;font-weight:700;margin-bottom:18px;}}
+.cover{{width:100%;border-radius:10px;display:block;}}
+.sep{{border:none;border-top:2px solid rgba(90,70,50,0.35);margin:22px 0;}}
+.content{{font-size:18px;line-height:1.95;font-weight:400;}}
 .content img{{max-width:100%;height:auto;}}
-.content p{{margin:8px 0;}}
-.footer{{margin-top:24px;color:#6f8398;font-size:13px;}}
+.content p{{margin:10px 0;}}
+.content strong{{font-weight:900;}}
+.footer{{margin-top:26px;color:#7A664E;font-size:14px;font-weight:700;}}
 </style></head><body><div class="card">
 <span class="tag">{html.escape(item.get('source') or '米游社')}</span>
 <h1>{title}</h1>
 <div class="time">{when}</div>
 {cover_html}
+<hr class="sep"/>
 <div class="content">{content}</div>
 <div class="footer">XerPLANETBot · 星布谷地资讯</div>
 </div></body></html>"""
