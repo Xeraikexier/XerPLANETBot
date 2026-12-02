@@ -237,6 +237,13 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
                 except Exception:
                     logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
             header = self.header_text(item)
+            logger.info(
+                "资讯：推送 %s | %s | %s | %s",
+                item.get("id"),
+                item.get("source"),
+                item.get("created_at"),
+                item.get("title"),
+            )
             link = "🔗 https://www.miyoushe.com/planet/article/" + str(item["id"])
             chain = MessageChain()
             chain.chain.append(Plain(header))
@@ -265,9 +272,12 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
         return text
 
     async def latest(self, limit: int = 5) -> list[dict[str, Any]]:
-        items = await self.fetch_items(limit=max(limit, 3))
+        items = await self.fetch_items(limit=max(limit, 6))
         items.sort(key=lambda entry: int(entry.get("created_at") or 0), reverse=True)
-        return items[:limit]
+        # 论坛列表里会混进置顶老帖，这里只保留最近 7 天的，避免 11 月的帖子混进来。
+        deadline = datetime.now().timestamp() - 7 * 86400
+        recent = [item for item in items if int(item.get("created_at") or 0) >= deadline]
+        return (recent or items)[:limit]
 
     async def send_latest(self, umo: str, index: int = 1) -> bool:
         items = await self.latest(5)
@@ -280,6 +290,13 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
                 image = await asyncio.wait_for(self.render(item), timeout=90)
             except Exception:
                 logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
+        logger.info(
+            "资讯：预览推送 %s | %s | %s | %s",
+            item.get("id"),
+            item.get("source"),
+            item.get("created_at"),
+            item.get("title"),
+        )
         chain = MessageChain()
         chain.chain.append(Plain(self.header_text(item)))
         if image:

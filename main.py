@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import random
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -81,6 +82,16 @@ class PlanetBot(Star):
         self.signin = SigninService(self, self.api)
         self.neighbors = NeighborService(self)
         self._loop_task: asyncio.Task[None] | None = None
+        logger.info("XerPLANETBot 已加载，版本 %s", self._version())
+
+    @staticmethod
+    def _version() -> str:
+        path = Path(__file__).resolve().parent / "metadata.yaml"
+        try:
+            match = re.search(r"^version:\s*(\S+)", path.read_text(encoding="utf-8"), re.M)
+        except OSError:
+            return "unknown"
+        return match.group(1) if match else "unknown"
 
     # ------------------------------------------------------------ 基础
 
