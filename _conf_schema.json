@@ -32,6 +32,27 @@
       }
     }
   },
+  "daily": {
+    "description": "每日送礼推荐",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "总开关",
+        "type": "bool",
+        "default": true
+      },
+      "hour": {
+        "description": "播报小时",
+        "type": "int",
+        "default": 9
+      },
+      "minute": {
+        "description": "播报分钟",
+        "type": "int",
+        "default": 0
+      }
+    }
+  },
   "news_push": {
     "description": "星布谷地资讯推送",
     "type": "object",

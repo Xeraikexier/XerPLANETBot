@@ -18,6 +18,7 @@ from astrbot.api.message_components import At, Image, Plain
 from astrbot.api.star import Context, Star, register
 
 from .services.miyoushe import Miyoushe
+from .services.neighbors import NeighborService
 from .services.news import KV_SUBS, NewsService
 from .services.signin import KV_BINDINGS, SigninService
 
@@ -51,6 +52,11 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 签到　立即给自己绑定的账号签到
 /pl 自动签到 on|off|status　开启/关闭/查看每日签到（管理员）
 
+友邻
+/pl 友邻　查看友邻名单与今日推荐
+/pl 友邻 云果　查看该友邻的喜好与今天送什么
+/pl 每日 on|off|status　每天 9:00 播报送礼推荐（管理员）
+
 资讯
 /pl news on|off|status|test|list [1-5]　资讯推送与预览（管理员）
 
@@ -73,6 +79,7 @@ class PlanetBot(Star):
         self.api = Miyoushe(device_id=str(self._section("base", "device_id") or ""))
         self.news = NewsService(self, self.api)
         self.signin = SigninService(self, self.api)
+        self.neighbors = NeighborService(self)
         self._loop_task: asyncio.Task[None] | None = None
 
     # ------------------------------------------------------------ 基础
@@ -130,6 +137,10 @@ class PlanetBot(Star):
             except Exception:
                 logger.warning("签到调度异常", exc_info=True)
             try:
+                await self.neighbors.tick()
+            except Exception:
+                logger.warning("每日推荐调度异常", exc_info=True)
+            try:
                 if self.news.enabled():
                     await self.news.push_once()
             except Exception:
@@ -171,6 +182,14 @@ class PlanetBot(Star):
 
         if action == "签到":
             yield event.plain_result(await self._manual_sign(event))
+            return
+
+        if action == "友邻":
+            yield event.plain_result(self._neighbor_text(argument))
+            return
+
+        if action == "每日":
+            yield event.plain_result(await self._daily_switch(event, argument))
             return
 
         if action == "news":
@@ -411,6 +430,78 @@ class PlanetBot(Star):
                 mark = "✅" if success else "❌"
                 lines.append(f"{index}. {mark} {message}")
         return "\n".join(lines)
+
+    # ------------------------------------------------------------ 友邻
+
+    def _neighbor_text(self, argument: str) -> str:
+        data = self.neighbors.load()
+        if not data:
+            return "还没有友邻数据，先往 data/neighbors.json 里加吧。"
+        name = argument.strip()
+        if not name:
+            today = datetime.now(CHINA_TZ).date()
+            lines = ["🧑‍🌾 友邻列表（发 /pl 友邻 名字 看详情）"]
+            for key in data:
+                lines.append(f"· {key}")
+            lines.append("")
+            lines.extend(self.neighbors.daily_lines(today))
+            return "\n".join(lines)
+
+        info = self.neighbors.detail(name)
+        if not info:
+            return f"没找到友邻「{name}」，发 /pl 友邻 看看名单。"
+        likes = "、".join(str(item) for item in info.get("likes") or [])
+        tags = "、".join(str(item) for item in info.get("tags") or [])
+        dislikes = "、".join(str(item) for item in info.get("dislikes") or [])
+        today = datetime.now(CHINA_TZ).date()
+        gift = self.neighbors.pick_gift(
+            info["name"],
+            [str(item) for item in info.get("likes") or []],
+            today,
+        )
+        lines = [f"🧑‍🌾 {info['name']}"]
+        if info.get("source"):
+            lines.append(f"来源：{info['source']}")
+        if likes:
+            lines.append(f"喜爱礼物：{likes}")
+        if tags:
+            lines.append(f"好感词条：{tags}")
+        if dislikes:
+            lines.append(f"反感词条：{dislikes}")
+        if gift:
+            lines.append(f"今天推荐送：{gift}")
+        return "\n".join(lines)
+
+    async def _daily_switch(self, event: AstrMessageEvent, argument: str) -> str:
+        if event.get_group_id() and not event.is_admin():
+            return "❌ 每日推荐开关仅允许群管理员操作。"
+        action = argument.strip().casefold()
+        section = self.config.setdefault("daily", {})
+        groups = await self.neighbors.groups()
+
+        if action == "on":
+            section["enabled"] = True
+            self._save_config()
+            if event.unified_msg_origin not in groups:
+                groups.append(event.unified_msg_origin)
+                await self.neighbors.set_groups(groups)
+            hour, minute = self.neighbors.run_time()
+            return f"✅ 已开启每日送礼推荐，每天 {hour:02d}:{minute:02d} 播报。"
+        if action == "off":
+            section["enabled"] = False
+            self._save_config()
+            if event.unified_msg_origin in groups:
+                groups.remove(event.unified_msg_origin)
+                await self.neighbors.set_groups(groups)
+            return "✅ 已关闭本群的每日推荐。"
+        if action == "status":
+            hour, minute = self.neighbors.run_time()
+            return (
+                f"每日推荐：{'开启' if self.neighbors.enabled() else '关闭'}\n"
+                f"时间：{hour:02d}:{minute:02d}\n"
+                f"订阅群数：{len(groups)}"
+            )
+        return "用法：/pl 每日 on|off|status"
 
     # ------------------------------------------------------------ 资讯
 
