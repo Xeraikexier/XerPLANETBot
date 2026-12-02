@@ -465,14 +465,17 @@ class PlanetBot(Star):
         tags = "、".join(str(item) for item in info.get("tags") or [])
         dislikes = "、".join(str(item) for item in info.get("dislikes") or [])
         today = datetime.now(CHINA_TZ).date()
-        gift = self.neighbors.pick_gift(
-            info["name"],
-            [str(item) for item in info.get("likes") or []],
-            today,
-        )
+        gift = self.neighbors.pick_gift(info, today)
         lines = [f"🧑‍🌾 {info['name']}"]
         if info.get("source"):
             lines.append(f"来源：{info['source']}")
+        gifts = info.get("gifts") or []
+        if gifts:
+            slots = []
+            for slot in gifts:
+                options = slot if isinstance(slot, list) else [slot]
+                slots.append(" / ".join(str(item) for item in options if item))
+            lines.append("轮流推荐：" + " ⇄ ".join(slots))
         if likes:
             lines.append(f"喜爱礼物：{likes}")
         if tags:

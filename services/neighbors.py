@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -62,8 +63,18 @@ class NeighborService:
     def _offset(name: str) -> int:
         return sum(ord(ch) for ch in name) % 7
 
-    def pick_gift(self, name: str, likes: list[str], today: date) -> str:
-        if not likes:
+    def pick_gift(self, info: dict[str, Any], today: date) -> str:
+        name = str(info.get("name") or "")
+        gifts = info.get("gifts") or []
+        if gifts:
+            index = (today.toordinal() + self._offset(name)) % len(gifts)
+            slot = gifts[index]
+            options = slot if isinstance(slot, list) else [slot]
+            options = [str(item) for item in options if item]
+            if options:
+                return random.choice(options)
+        likes = [str(item) for item in info.get("likes") or [] if item]
+        if gifts or not likes:
             return ""
         index = (today.toordinal() + self._offset(name)) % len(likes)
         return likes[index]
@@ -71,8 +82,8 @@ class NeighborService:
     def daily_lines(self, today: date) -> list[str]:
         lines = [f"🌱 今天（{today.month} 月 {today.day} 日）送礼推荐"]
         for name, info in self.load().items():
-            likes = [str(item) for item in info.get("likes") or [] if item]
-            gift = self.pick_gift(name, likes, today)
+            payload = {"name": name, **info}
+            gift = self.pick_gift(payload, today)
             if gift:
                 lines.append(f"{name}：{gift}")
         return lines
