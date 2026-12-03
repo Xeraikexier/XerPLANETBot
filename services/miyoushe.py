@@ -8,7 +8,7 @@ import json
 import random
 import re
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -19,6 +19,8 @@ PASSPORT_API = "https://passport-api.mihoyo.com"
 QR_CREATE_URL = f"{PASSPORT_API}/account/ma-cn-passport/app/createQRLogin"
 QR_QUERY_URL = f"{PASSPORT_API}/account/ma-cn-passport/app/queryQRLoginStatus"
 SIGN_IN_URL = f"{BBS_API}/apihub/app/api/signIn"
+
+CHINA_TZ = timezone(timedelta(hours=8))
 
 OFFICIAL_FORUM_ID = 949
 GIDS = 10
@@ -276,12 +278,23 @@ class Miyoushe:
     def _planet_publish_time(cls, row: dict[str, Any]) -> int:
         """优先用生效时间（dtStartTime），没有或明显是占位值再用创建时间。"""
 
-        start = cls._parse_planet_time(row.get("dtStartTime"))
+        # dtStartTime 是运营填写的北京时间，dtCreateTime 才是 UTC 系统时间。
+        start = cls._parse_planet_local(row.get("dtStartTime"))
         created = cls._parse_planet_time(row.get("dtCreateTime"))
         limit = int(time.time()) + 90 * 86400
         if start and start <= limit:
             return start
         return created
+
+    @staticmethod
+    def _parse_planet_local(value: Any) -> int:
+        """解析北京时间字符串（dtStartTime）。"""
+
+        try:
+            parsed = datetime.strptime(str(value), "%Y-%m-%d %H:%M:%S")
+        except (TypeError, ValueError):
+            return 0
+        return int(parsed.replace(tzinfo=CHINA_TZ).timestamp())
 
     @staticmethod
     def _parse_planet_time(value: Any) -> int:
