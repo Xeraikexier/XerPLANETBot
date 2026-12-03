@@ -148,6 +148,11 @@ class NewsService:
             flags=re.IGNORECASE,
         )
         cover = item.get("cover") or ""
+        # 官方常把头图同时放在封面和正文第一张，重复出现很丑：正文里同图就删掉正文那张。
+        first_img = re.search(r"<img[^>]+src=[\"']([^\"']+)[\"']", content, re.IGNORECASE)
+        if cover and first_img and first_img.group(1).split("?")[0] == cover.split("?")[0]:
+            start, end = first_img.span()
+            content = content[:start] + content[end:]
         cover_html = f"<img class='cover' src='{cover}'/>" if cover else ""
         when = ""
         if item.get("created_at"):
