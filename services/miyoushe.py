@@ -272,6 +272,17 @@ class Miyoushe:
 
     # ------------------------------------------------------------ 官网资讯
 
+    @classmethod
+    def _planet_publish_time(cls, row: dict[str, Any]) -> int:
+        """优先用生效时间（dtStartTime），没有或明显是占位值再用创建时间。"""
+
+        start = cls._parse_planet_time(row.get("dtStartTime"))
+        created = cls._parse_planet_time(row.get("dtCreateTime"))
+        limit = int(time.time()) + 90 * 86400
+        if start and start <= limit:
+            return start
+        return created
+
     @staticmethod
     def _parse_planet_time(value: Any) -> int:
         # 官网接口返回的是 UTC 时间，页面展示时才 +8。
@@ -305,7 +316,7 @@ class Miyoushe:
                     "id": f"planet-{row.get('iInfoId')}",
                     "title": str(row.get("sTitle") or "").strip(),
                     "content": str(row.get("sContent") or ""),
-                    "created_at": self._parse_planet_time(row.get("dtCreateTime")),
+                    "created_at": self._planet_publish_time(row),
                     "cover": "",
                     "source": "官网",
                 },

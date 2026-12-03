@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.14 - 2026-12-03
+
+### Changed
+
+- 官网资讯的时间改用 `dtStartTime`（生效/上线时间），超过 90 天的占位值才退回 `dtCreateTime`，避免显示后台回填的创建时间。
+
 ## Xver 1.1.13 - 2026-12-03
 
 ### Fixed
