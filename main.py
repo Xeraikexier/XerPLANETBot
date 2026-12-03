@@ -86,6 +86,12 @@ class PlanetBot(Star):
         self.neighbors = NeighborService(self)
         self._loop_task: asyncio.Task[None] | None = None
         self._instance_id = f"{id(self)}-{int(time.time())}"
+        self._generation = f"{self._instance_id}-{time.time_ns()}"
+        # 重载时先掐掉上一个实例挂在这个 Context 上的任务，避免新旧同时跑。
+        previous = getattr(context, "_xer_planet_loop", None)
+        if isinstance(previous, asyncio.Task) and not previous.done():
+            previous.cancel()
+            logger.info("已取消上一个 XerPLANETBot 后台任务")
         logger.info("XerPLANETBot 已加载，版本 %s", self._version())
 
     @staticmethod
@@ -136,6 +142,7 @@ class PlanetBot(Star):
             return
         try:
             self._loop_task = asyncio.create_task(self._loop())
+            self.context._xer_planet_loop = self._loop_task
         except RuntimeError:
             self._loop_task = None
 
@@ -153,23 +160,22 @@ class PlanetBot(Star):
             logger.info("XerPLANETBot 后台任务已取消")
 
     async def _is_active_owner(self) -> bool:
-        """同一时刻只允许一个实例跑后台循环（防止重载后新旧两份同时推）。"""
+        """用「代号」判断是否还有别的实例在跑：新实例写入新代号，旧循环下一轮自行退出。"""
 
-        now = datetime.now(CHINA_TZ).timestamp()
-        state = await self.get_kv_data("loop_owner", {})
-        if isinstance(state, dict) and state:
-            owner = str(state.get("id") or "")
-            beat = float(state.get("ts") or 0)
-            if owner and owner != self._instance_id and now - beat < 120:
-                logger.warning(
-                    "检测到另一个实例 %s 仍在运行，本实例后台循环退出",
-                    owner,
-                )
-                return False
-        await self.put_kv_data("loop_owner", {"id": self._instance_id, "ts": now})
+        current = str(await self.get_kv_data("loop_gen", "") or "")
+        if current and current != self._generation:
+            logger.info("检测到新实例已接管，本实例后台循环退出")
+            return False
+        await self.put_kv_data(
+            "loop_owner",
+            {"id": self._instance_id, "ts": datetime.now(CHINA_TZ).timestamp()},
+        )
         return True
 
     async def _loop(self) -> None:
+        # 新循环启动即接管代号，旧实例的循环会在下一轮发现代号变了并退出。
+        await self.put_kv_data("loop_gen", self._generation)
+        logger.info("后台循环启动：%s", self._generation)
         while True:
             if not await self._is_active_owner():
                 return
@@ -493,6 +499,7 @@ class PlanetBot(Star):
                 f"后台任务：{'运行中' if running else '未运行'}",
                 f"循环持有者：{owner_id}",
                 f"心跳时间：{beat_text}",
+                f"循环代号：{self._generation}",
             ],
         )
 
