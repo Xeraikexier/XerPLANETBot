@@ -640,9 +640,9 @@ class PlanetBot(Star):
                 yield event.plain_result("用法：/pl news list <1-5>")
                 return
             yield event.plain_result(f"🧪 正在渲染第 {index_arg} 条…")
-            ok = await self.news.send_latest(umo, int(index_arg))
+            ok, title = await self.news.send_index(umo, int(index_arg))
             if ok:
-                yield event.plain_result(f"🧪 第 {index_arg} 条已发送。")
+                yield event.plain_result(f"🧪 第 {index_arg} 条已发送：{title}")
             else:
                 yield event.plain_result("❌ 发送失败，序号超出范围或渲染出错。")
             return

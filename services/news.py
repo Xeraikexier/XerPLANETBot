@@ -252,7 +252,7 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
                 item.get("created_at"),
                 item.get("title"),
             )
-            link = "🔗 https://www.miyoushe.com/planet/article/" + str(item["id"])
+            link = "🔗 " + self.link(item)
             chain = MessageChain()
             chain.chain.append(Plain(header))
             if image:
@@ -279,18 +279,41 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
             text += f"\n🕐 {when}"
         return text
 
+    @staticmethod
+    def link(item: dict[str, Any]) -> str:
+        item_id = str(item.get("id") or "")
+        if item.get("source") == "官网":
+            return "https://planet.mihoyo.com/news?detail=" + item_id.replace("planet-", "")
+        return "https://www.miyoushe.com/planet/article/" + item_id
+
+    @staticmethod
+    def _title_key(title: str) -> str:
+        return re.sub(r"[\s「」『』《》【】()（）:：,，!！?？]", "", title or "")
+
     async def latest(self, limit: int = 5) -> list[dict[str, Any]]:
-        items = await self.fetch_items(limit=max(limit, 6))
+        items = await self.fetch_items(limit=max(limit, 8))
         items.sort(key=lambda entry: int(entry.get("created_at") or 0), reverse=True)
+        # 同一活动常在官网和米游社各发一次，按标题归一化去重。
+        unique: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in items:
+            key = self._title_key(str(item.get("title") or ""))
+            if key and key in seen:
+                continue
+            if key:
+                seen.add(key)
+            unique.append(item)
         # 论坛列表里会混进置顶老帖，这里只保留最近 7 天的，避免 11 月的帖子混进来。
         deadline = datetime.now().timestamp() - 7 * 86400
-        recent = [item for item in items if int(item.get("created_at") or 0) >= deadline]
-        return (recent or items)[:limit]
+        recent = [item for item in unique if int(item.get("created_at") or 0) >= deadline]
+        return (recent or unique)[:limit]
 
-    async def send_latest(self, umo: str, index: int = 1) -> bool:
+    async def send_index(self, umo: str, index: int = 1) -> tuple[bool, str]:
+        """拉一次列表、取第 index 条渲染发送，返回 (是否成功, 标题)。"""
+
         items = await self.latest(5)
         if index < 1 or index > len(items):
-            return False
+            return False, ""
         item = items[index - 1]
         image = ""
         if str(item.get("content") or "").strip() or item.get("cover"):
@@ -309,15 +332,13 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
         chain.chain.append(Plain(self.header_text(item)))
         if image:
             chain.chain.append(Image.fromFileSystem(image))
-        chain.chain.append(
-            Plain("🔗 https://www.miyoushe.com/planet/article/" + str(item["id"])),
-        )
+        chain.chain.append(Plain("🔗 " + self.link(item)))
         try:
             await self.plugin.context.send_message(umo, chain)
         except Exception:
             logger.warning("资讯推送失败：%s", umo, exc_info=True)
-            return False
-        return True
+            return False, ""
+        return True, str(item.get("title") or "")
 
 
 
