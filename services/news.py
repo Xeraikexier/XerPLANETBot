@@ -114,15 +114,25 @@ class NewsService:
             return NewsService._font_cache
         root = Path(__file__).resolve().parent.parent / "Fonts"
         rules = []
-        mapping = [("75", 400), ("90", 700), ("105", 900)]
+        # 只用 75（正文）和 90（标题加粗），105 太重且体积大，标题靠字重模拟。
+        mapping = [("75", 400), ("90", 700), ("90", 900)]
         for name, weight in mapping:
-            path = root / f"汉仪元隆黑-{name}.ttf"
-            if not path.exists():
+            chosen = None
+            for extension, mime, fmt in (
+                ("woff2", "font/woff2", "woff2"),
+                ("ttf", "font/ttf", "truetype"),
+            ):
+                candidate = root / f"汉仪元隆黑-{name}.{extension}"
+                if candidate.exists():
+                    chosen = (candidate, mime, fmt)
+                    break
+            if not chosen:
                 continue
+            path, mime, fmt = chosen
             encoded = base64.b64encode(path.read_bytes()).decode("ascii")
             rules.append(
                 f"@font-face{{font-family:'PlanetNote';font-weight:{weight};"
-                f"src:url(data:font/ttf;base64,{encoded}) format('truetype');}}",
+                f"src:url(data:{mime};base64,{encoded}) format('{fmt}');}}",
             )
         NewsService._font_cache = "".join(rules)
         return NewsService._font_cache
