@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.19 - 2026-12-03
+
+### Added
+
+- `news_push.embed_fonts` 开关：关掉后长图不再 base64 内嵌字体，HTML 体积从数 MB 降到几十 KB，缓解远程 t2i 服务超时。
+
 ## Xver 1.1.18 - 2026-12-03
 
 ### Fixed

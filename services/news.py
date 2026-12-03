@@ -107,6 +107,9 @@ class NewsService:
     def _font_css(self) -> str:
         """字体转 base64 内嵌，避免 file:// 被渲染环境拦截。"""
 
+        if not bool(self.section().get("embed_fonts", True)):
+            # 远程 t2i 服务对超大 HTML 很敏感，关掉内嵌可显著减小请求体。
+            return ""
         if NewsService._font_cache:
             return NewsService._font_cache
         root = Path(__file__).resolve().parent.parent / "Fonts"

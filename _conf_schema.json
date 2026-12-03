@@ -72,6 +72,12 @@
         "type": "int",
         "default": 3
       },
+      "embed_fonts": {
+        "description": "长图内嵌字体（base64）",
+        "type": "bool",
+        "default": true,
+        "hint": "渲染超时或走远程 t2i 服务时建议关闭；关闭后使用服务器已安装的字体"
+      },
       "max_age_hours": {
         "description": "只推最近多少小时内的资讯",
         "type": "int",
