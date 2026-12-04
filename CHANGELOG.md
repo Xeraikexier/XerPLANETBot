@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.3.3 - 2026-12-04
+
+### Changed
+
+- 活动签到把扫码得到的 `stoken`/`stuid`/`mid` 并入网页 Cookie 后再请求，兼容需要两套凭证的情况。
+
 ## Xver 1.3.2 - 2026-12-04
 
 ### Changed

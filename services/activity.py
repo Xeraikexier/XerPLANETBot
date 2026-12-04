@@ -76,7 +76,18 @@ class ActivityService:
             return result
 
         cookie = web_cookie.strip()
-        if not cookie:
+        cookie = cookie.replace("\r", "").replace("\n", "")
+        if cookie:
+            # 网页 Cookie 补上扫码得到的 stoken/mid，有些接口两套都认。
+            additions = {
+                "stoken": str(row.get("stoken") or ""),
+                "stuid": str(row.get("stuid") or ""),
+                "mid": str(row.get("mid") or ""),
+            }
+            for key, value in additions.items():
+                if value and f"{key}=" not in cookie:
+                    cookie += f";{key}={value}"
+        else:
             cookie = await self.api.stoken_cookie(
                 client,
                 str(row.get("stuid") or ""),
