@@ -20,6 +20,7 @@ from astrbot.api.star import Context, Star, register
 
 from .services.activity import ActivityService
 from .services.lottery import LotteryService
+from .services.market import CODE_PATTERN, MarketService
 from .services.miyoushe import Miyoushe
 from .services.neighbors import NeighborService
 from .services.news import KV_SUBS, NewsService
@@ -55,7 +56,6 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 扫码绑定　用米游社 App 扫码绑定账号（60 秒内有效）
 /pl 绑定列表　查看已绑定账号
 /pl 删除账号 <序号>　解除对应账号绑定
-
 签到
 /pl 签到　立即给自己绑定的账号签到（含活动签到）
 /pl 自动签到 on|off|status　开启/关闭/查看每日签到（管理员）
@@ -77,10 +77,41 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 退出自动报名　关闭自动报名
 /pl 抽奖报名统计 on|off|status　抽奖播报开关与名单（管理员）
 
+格连市场
+/pl 市场　查看市场帮助
+/pl 市场登记 <关键词> <星空码>　登记一个购买节点
+/pl 市场查询 <关键词>　查看该分项的星空码
+/pl 市场反馈 <关键词> <星空码>　反馈该码失效
+/pl 市场列表　查看已登记的分项
+/pl 市场下架 <关键词>　删除分项（管理员）
+/pl 绑定 <UID 或 星空码>　绑定自己的 9 位 UID 或 8 位星空码
+/pl 解绑 [UID|星空码]　解绑（留空则全部解绑）
+/pl 每日市场登记 【内容】　登记今天的市场信息
+/pl 每日市场　查看今日市场
+/pl 每日市场 on|off|status　6:00 重置通知开关（管理员）
+
 图鉴
 /pl 小栖地｜礼物｜菜谱｜鲜花图鉴｜鲜花杂交｜成就｜食材｜问苗｜星海　发送对应图片
 
 也支持 /星布谷地 前缀。"""
+
+MARKET_HELP = """💰 格连市场
+
+登记
+/pl 市场登记 <关键词> <星空码>　同一个关键词最多 3 个码
+/pl 市场查询 <关键词>　查看该分项的星空码
+/pl 市场反馈 <关键词> <星空码>　反馈失效，直接移除
+/pl 市场列表　查看所有分项
+/pl 市场下架 <关键词>　删除分项（管理员）
+
+绑定
+/pl 绑定 <UID 或 星空码>　9 位数字记 UID，8 位字母数字记星空码
+/pl 解绑 [UID|星空码]　留空则全部解绑
+
+每日市场
+/pl 每日市场登记 【内容】　登记今天的市场信息（需先绑定星空码）
+/pl 每日市场　查看今日市场
+/pl 每日市场 on|off|status　6:00 重置通知开关（管理员）"""
 
 
 @register(
@@ -99,6 +130,7 @@ class PlanetBot(Star):
         self.neighbors = NeighborService(self)
         self.lottery = LotteryService(self)
         self.activity = ActivityService(self, self.api)
+        self.market = MarketService(self)
         self._loop_task: asyncio.Task[None] | None = None
         self._instance_id = f"{id(self)}-{int(time.time())}"
         self._generation = f"{self._instance_id}-{time.time_ns()}"
@@ -211,6 +243,10 @@ class PlanetBot(Star):
                 await self.lottery.tick()
             except Exception:
                 logger.warning("抽奖播报调度异常", exc_info=True)
+            try:
+                await self.market.tick()
+            except Exception:
+                logger.warning("每日市场重置异常", exc_info=True)
             await asyncio.sleep(60)
 
     # ------------------------------------------------------------ 指令入口
@@ -229,7 +265,7 @@ class PlanetBot(Star):
             yield event.plain_result(HELP_TEXT)
             return
 
-        if action in {"扫码绑定", "绑定", "扫码"}:
+        if action in {"扫码绑定", "扫码", "扫码登录"}:
             async for result in self._bind(event):
                 yield result
             return
@@ -238,7 +274,52 @@ class PlanetBot(Star):
             yield event.plain_result(await self._list(event))
             return
 
-        if action in {"删除账号", "解绑", "删除"}:
+        if action == "市场":
+            if not argument:
+                yield event.plain_result(MARKET_HELP)
+                return
+            action, _, argument = argument.partition(" ")
+            action = action.strip()
+            argument = argument.strip()
+
+        if action in {"市场登记", "登记"}:
+            yield event.plain_result(await self._market_register(argument))
+            return
+
+        if action in {"市场查询", "查询"}:
+            yield event.plain_result(await self._market_query(argument))
+            return
+
+        if action in {"市场反馈", "反馈"}:
+            yield event.plain_result(await self._market_feedback(argument))
+            return
+
+        if action in {"市场列表", "市场全部"}:
+            yield event.plain_result(await self._market_list())
+            return
+
+        if action in {"市场下架", "下架"}:
+            yield event.plain_result(await self._market_remove(event, argument))
+            return
+
+        if action == "绑定":
+            yield event.plain_result(await self._market_bind(event, argument))
+            return
+
+        if action == "解绑":
+            yield event.plain_result(await self._market_unbind(event, argument))
+            return
+
+        if action in {"每日市场登记", "每日登记"}:
+            yield event.plain_result(await self._daily_market_add(event, argument))
+            return
+
+        if action == "每日市场":
+            text = await self._daily_market(event, argument)
+            yield event.plain_result(text)
+            return
+
+        if action in {"删除账号", "解绑账号", "删除"}:
             yield event.plain_result(await self._remove(event, argument))
             return
 
@@ -567,6 +648,117 @@ class PlanetBot(Star):
         if await self.activity.clear_cookie(str(event.get_sender_id())):
             return "✅ 已清除活动签到 Cookie。"
         return "你还没绑定活动签到 Cookie 呢。"
+
+    # ------------------------------------------------------------ 格连市场
+
+    @staticmethod
+    def _split_keyword_code(argument: str) -> tuple[str, str]:
+        parts = argument.strip().rsplit(maxsplit=1)
+        if len(parts) < 2:
+            return "", ""
+        return parts[0].strip(), parts[1].strip()
+
+    async def _market_register(self, argument: str) -> str:
+        keyword, code = self._split_keyword_code(argument)
+        if not keyword or not code:
+            return "用法：/pl 市场登记 <关键词> <星空码>"
+        code = code.upper()
+        if not CODE_PATTERN.match(code):
+            return "星空码要是 8 位字母数字混合，比如 8YBP3CUM。"
+        result = await self.market.register(keyword, code)
+        if result == "dup":
+            return f"💰「{keyword}」里已经有 {code} 啦，不用重复登记~"
+        if result == "full":
+            return f"💰「{keyword}」已经满 3 个星空码了，等有人反馈失效再来吧~"
+        return f"💰 已登记：{keyword} → {code}"
+
+    async def _market_query(self, argument: str) -> str:
+        keyword = argument.strip()
+        if not keyword:
+            return "用法：/pl 市场查询 <关键词>"
+        codes = await self.market.query(keyword)
+        if not codes:
+            return f"💰「{keyword}」还没有人登记呢。"
+        lines = [f"💰格连市场 · {keyword}💰"]
+        for index, code in enumerate(codes, start=1):
+            lines.append(f"{index}. {code}")
+        return "\n".join(lines)
+
+    async def _market_feedback(self, argument: str) -> str:
+        keyword, code = self._split_keyword_code(argument)
+        if not keyword or not code:
+            return "用法：/pl 市场反馈 <关键词> <星空码>"
+        if await self.market.feedback(keyword, code.upper()):
+            return f"💰 已把 {code.upper()} 从「{keyword}」里移除，谢谢反馈~"
+        return f"💰「{keyword}」里没找到 {code.upper()}。"
+
+    async def _market_list(self) -> str:
+        items = await self.market.list_items()
+        if not items:
+            return "💰格连市场还是空的，发 /pl 市场登记 开始登记吧~"
+        lines = ["💰格连市场💰"]
+        for keyword in sorted(items):
+            lines.append(f"· {keyword}（{len(items[keyword])} 个）")
+        return "\n".join(lines)
+
+    async def _market_remove(self, event: AstrMessageEvent, argument: str) -> str:
+        keyword = argument.strip()
+        if not keyword:
+            return "用法：/pl 市场下架 <关键词>（管理员）"
+        if not event.is_admin():
+            return "❌ 下架分项仅允许管理员操作。"
+        if await self.market.remove(keyword):
+            return f"💰 已下架「{keyword}」。"
+        return f"💰 没有「{keyword}」这个分项。"
+
+    async def _market_bind(self, event: AstrMessageEvent, argument: str) -> str:
+        value = argument.strip()
+        if not value:
+            return "用法：/pl 绑定 <UID 或 星空码>"
+        result = await self.market.bind(str(event.get_sender_id()), value)
+        if result.startswith("ok:"):
+            field = result.split(":", 1)[1]
+            label = "UID" if field == "uid" else "星空码"
+            return f"💰 已绑定{label}：{value.strip()}"
+        return result
+
+    async def _market_unbind(self, event: AstrMessageEvent, argument: str) -> str:
+        kind = argument.strip().lower()
+        if kind in {"uid", "星空码", "码", "code"}:
+            kind = "uid" if kind == "uid" else "code"
+        else:
+            kind = ""
+        removed = await self.market.unbind(str(event.get_sender_id()), kind)
+        if not removed:
+            return "💰 你还没绑定过东西呢。"
+        labels = [name for name, ok in removed.items() if ok]
+        text = "、".join("UID" if name == "uid" else "星空码" for name in labels)
+        return f"💰 已解绑：{text}"
+
+    async def _daily_market_add(self, event: AstrMessageEvent, argument: str) -> str:
+        content = argument.strip().strip("【】").strip()
+        if not content:
+            return "用法：/pl 每日市场登记 【内容】"
+        result = await self.market.daily_add(str(event.get_sender_id()), content)
+        if isinstance(result, str):
+            return result
+        return f"💰 已登记第 {result['seq']} 条：{content}"
+
+    async def _daily_market(self, event: AstrMessageEvent, argument: str) -> str:
+        action = argument.strip().lower()
+        if action in {"on", "off", "status"}:
+            if not event.is_admin():
+                return "❌ 每日市场通知开关仅允许管理员操作。"
+            if action == "status":
+                groups = await self.market.notify_groups()
+                state = "开启" if event.unified_msg_origin in groups else "关闭"
+                return f"💰 本群的每日市场重置通知：{state}"
+            await self.market.set_notify(
+                event.unified_msg_origin,
+                action == "on",
+            )
+            return "✅ 已开启本群的重置通知。" if action == "on" else "✅ 已关闭本群的重置通知。"
+        return await self.market.daily_text()
 
     # ------------------------------------------------------------ 签到
 
