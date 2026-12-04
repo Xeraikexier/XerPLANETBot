@@ -81,6 +81,7 @@ class SigninService:
                         "name": str(row.get("name") or act_id).strip(),
                         "act_id": act_id,
                         "signgame": signgame,
+                        "game_biz": str(row.get("game_biz") or "hyg_cn").strip(),
                     },
                 )
         return result
@@ -160,6 +161,26 @@ class SigninService:
         row["ltuid"] = ltuid
         row["ltoken_at"] = datetime.now(CHINA_TZ).timestamp()
 
+        game_uid = str(row.get("game_uid") or "")
+        region = str(row.get("region") or "")
+        if not game_uid or not region:
+            try:
+                roles = await self.api.game_roles(
+                    client,
+                    web_cookie,
+                    activities[0].get("game_biz", "hyg_cn"),
+                )
+                if roles:
+                    game_uid = str(roles[0].get("game_uid") or "")
+                    region = str(roles[0].get("region") or "")
+                    row["game_uid"] = game_uid
+                    row["region"] = region
+            except Exception as exc:
+                logger.warning("角色查询失败：%s", exc)
+        if not game_uid:
+            result["errors"].append("未查到游戏角色（uid/区服），活动签到跳过")
+            return result
+
         for activity in activities:
             name = activity["name"]
             try:
@@ -169,6 +190,8 @@ class SigninService:
                     activity["signgame"],
                     ltoken,
                     ltuid,
+                    game_uid,
+                    region,
                 )
                 signed = bool(info.get("is_sign") or info.get("isSign"))
                 if signed:
@@ -180,6 +203,8 @@ class SigninService:
                     activity["signgame"],
                     ltoken,
                     ltuid,
+                    game_uid,
+                    region,
                 )
                 result["activities"][name] = "ok" if ok else f"fail:{message}"
                 if not ok:

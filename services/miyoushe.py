@@ -24,6 +24,7 @@ LTOKEN_URL = "https://api-takumi.mihoyo.com/auth/api/getLTokenBySToken"
 WEB_SALT = "G1ktdwFL4IyGkHuuWSmz0wUe9Db9scyK"
 APP_VERSION = "2.109.0"
 LUNA_BASE = "https://api-takumi.mihoyo.com/event/luna"
+BINDING_URL = "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie"
 
 CHINA_TZ = timezone(timedelta(hours=8))
 
@@ -222,6 +223,44 @@ class Miyoushe:
             )
         return ltoken, ltuid
 
+    async def game_roles(
+        self,
+        client: httpx.AsyncClient,
+        cookie: str,
+        game_biz: str = "hyg_cn",
+    ) -> list[dict[str, Any]]:
+        """用网页 Cookie 查该账号在指定游戏下的角色（取 uid / region）。"""
+
+        headers = {
+            "Accept": "application/json, text/plain, */*",
+            "User-Agent": (
+                "Mozilla/5.0 (Linux; Android 12; Unspecified Device) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
+                f"Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/{APP_VERSION}"
+            ),
+            "x-rpc-app_version": APP_VERSION,
+            "x-rpc-client_type": "5",
+            "Origin": "https://webstatic.mihoyo.com",
+            "Referer": "https://webstatic.mihoyo.com/",
+            "X-Requested-With": "com.mihoyo.hyperion",
+            "x-rpc-device_id": self.device_id,
+            "Cookie": cookie,
+        }
+        response = await client.get(
+            BINDING_URL,
+            params={"game_biz": game_biz},
+            headers=headers,
+        )
+        data = response.json()
+        logger.info(
+            "角色查询响应：%s",
+            json.dumps(data, ensure_ascii=False)[:400],
+        )
+        if str(data.get("retcode")) != "0":
+            raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
+        rows = (data.get("data") or {}).get("list") or []
+        return [row for row in rows if isinstance(row, dict)]
+
     def _luna_headers(
         self,
         signgame: str,
@@ -320,8 +359,14 @@ class Miyoushe:
         signgame: str,
         ltoken: str,
         ltuid: str,
+        uid: str = "",
+        region: str = "",
     ) -> dict[str, Any]:
         query = f"act_id={act_id}&lang=zh-cn"
+        if uid:
+            query += f"&uid={uid}"
+        if region:
+            query += f"&region={region}"
         response = await client.get(
             f"{LUNA_BASE}/{signgame}/info?{query}",
             headers=self._luna_headers(signgame, ltoken, ltuid, query),
@@ -340,12 +385,19 @@ class Miyoushe:
         signgame: str,
         ltoken: str,
         ltuid: str,
+        uid: str = "",
+        region: str = "",
     ) -> tuple[bool, str]:
         query = f"act_id={act_id}&lang=zh-cn"
+        body: dict[str, str] = {"act_id": act_id}
+        if uid:
+            body["uid"] = uid
+        if region:
+            body["region"] = region
         response = await client.post(
             f"{LUNA_BASE}/{signgame}/sign?{query}",
             headers=self._luna_headers(signgame, ltoken, ltuid, query),
-            json={},
+            json=body,
         )
         data = response.json()
         logger.info("活动签到 sign 响应：%s", json.dumps(data, ensure_ascii=False)[:400])

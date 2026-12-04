@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.31 - 2026-12-04
+
+### Added
+
+- 活动签到补齐 `uid`/`region`：先用网页 Cookie 查 `binding/api/getUserGameRolesByCookie?game_biz=hyg_cn` 拿角色，再带进 `luna` 的 info/sign 请求，结果按账号缓存。
+
 ## Xver 1.1.30 - 2026-12-04
 
 ### Changed
