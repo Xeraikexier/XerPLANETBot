@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.23 - 2026-12-04
+
+### Fixed
+
+- 换 ltoken 报 `1002 系统请求失败`：请求头对齐 App 端（BBS 版本号、`X-Requested-With`、`Referer`），ltuid 缺失时回退用 stuid；并打印换票响应便于排查。
+
 ## Xver 1.1.22 - 2026-12-04
 
 ### Added

@@ -163,15 +163,17 @@ class Miyoushe:
         client: httpx.AsyncClient,
         stoken: str,
         mid: str,
+        stuid: str = "",
     ) -> tuple[str, str]:
         """用 stoken 换取活动接口需要的 ltoken/ltuid。"""
 
         headers = {
-            "User-Agent": PASSPORT_APP_UA,
-            "x-rpc-app_version": PASSPORT_APP_VERSION,
+            "User-Agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) miHoYoBBS/{BBS_VERSION}",
+            "x-rpc-app_version": BBS_VERSION,
             "x-rpc-client_type": "5",
+            "X-Requested-With": "com.mihoyo.hyperion",
+            "Referer": "https://webstatic.mihoyo.com",
             "x-rpc-device_id": self.device_id,
-            "x-rpc-app_id": PASSPORT_APP_ID,
             "Cookie": f"mid={mid};stoken={stoken}",
             "DS": ds_x4(query=f"stoken={stoken}"),
         }
@@ -181,10 +183,11 @@ class Miyoushe:
             headers=headers,
         )
         data = response.json()
+        logger.info("换票响应：%s", json.dumps(data, ensure_ascii=False)[:300])
         payload = data.get("data") or {}
         ltoken = str(payload.get("ltoken") or "")
-        ltuid = str(payload.get("uid") or payload.get("ltuid") or "")
-        if str(data.get("retcode")) != "0" or not ltoken or not ltuid:
+        ltuid = str(payload.get("uid") or payload.get("ltuid") or stuid or "")
+        if str(data.get("retcode")) != "0" or not ltoken:
             raise MiyousheError(
                 f"{data.get('message') or '换票失败'}({data.get('retcode')})",
             )

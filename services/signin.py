@@ -88,6 +88,7 @@ class SigninService:
             client,
             str(row.get("stoken") or ""),
             str(row.get("mid") or ""),
+            str(row.get("stuid") or ""),
         )
         row["ltoken"] = ltoken
         row["ltuid"] = ltuid
