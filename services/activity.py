@@ -85,9 +85,21 @@ class ActivityService:
             )
         uid = str(row.get("game_uid") or "")
         region = str(row.get("region") or "")
+        names = [
+            part.split("=", 1)[0].strip()
+            for part in cookie.split(";")
+            if "=" in part
+        ]
+        logger.info("活动签到 Cookie 字段：%s", ", ".join(sorted(set(names))))
         for activity in activities:
             name = activity["name"]
             try:
+                await self.api.luna_home(
+                    client,
+                    activity["act_id"],
+                    activity["signgame"],
+                    cookie,
+                )
                 if not uid or not region:
                     roles = await self.api.game_roles(
                         client,
