@@ -30,6 +30,24 @@
         "type": "int",
         "default": 10
       },
+      "activity_cookies": {
+        "description": "活动签到 Cookie（按 QQ 号）",
+        "type": "list",
+        "hint": "每项填 QQ号 + 米游社网页 Cookie（需含 ltoken、ltuid）；不填则跳过活动签到",
+        "default": [],
+        "items": {
+          "qq": {
+            "description": "QQ号",
+            "type": "string",
+            "default": ""
+          },
+          "cookie": {
+            "description": "网页 Cookie",
+            "type": "string",
+            "default": ""
+          }
+        }
+      },
       "activities": {
         "description": "活动签到列表",
         "type": "list",

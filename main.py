@@ -481,9 +481,10 @@ class PlanetBot(Star):
         community_lines: list[str] = []
         activity_lines: list[str] = []
         error_lines: list[str] = []
+        web_cookie = self.signin.activity_cookies().get(str(qq), "")
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
             for index, row in enumerate(rows, start=1):
-                result = await self.signin.sign_row(client, row)
+                result = await self.signin.sign_row(client, row, web_cookie)
                 community = str(result["community"])
                 mark = "✅" if community == "ok" else "❌"
                 detail = "签到成功" if community == "ok" else community.removeprefix("fail:")

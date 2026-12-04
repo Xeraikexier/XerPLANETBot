@@ -41,6 +41,19 @@ class SigninService:
         minute = int(self.section().get("minute", 10) or 10)
         return min(max(hour, 0), 23), min(max(minute, 0), 59)
 
+    def activity_cookies(self) -> dict[str, str]:
+        value = self.section().get("activity_cookies")
+        rows = value if isinstance(value, list) else []
+        result: dict[str, str] = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            qq = str(row.get("qq") or "").strip()
+            cookie = str(row.get("cookie") or "").strip()
+            if qq and cookie:
+                result[qq] = cookie
+        return result
+
     def activities(self) -> list[dict[str, str]]:
         value = self.section().get("activities")
         rows = value if isinstance(value, list) else []
@@ -101,6 +114,7 @@ class SigninService:
         self,
         client: httpx.AsyncClient,
         row: dict[str, Any],
+        web_cookie: str = "",
     ) -> dict[str, Any]:
         result: dict[str, Any] = {
             "community": "",
@@ -122,52 +136,39 @@ class SigninService:
         activities = self.activities()
         if not activities:
             return result
-        app_mode = False
-        ltoken = ""
-        ltuid = ""
-        try:
-            ltoken, ltuid = await self._ltoken(client, row)
-        except Exception as exc:
-            logger.warning("换票失败，改用 App 方式调活动接口：%s", exc)
-            app_mode = True
+        if not web_cookie:
+            result["errors"].append("未配置活动 Cookie，跳过活动签到")
+            return result
+        ltoken = self.api.cookie_value(web_cookie, "ltoken", "ltoken_v2")
+        ltuid = self.api.cookie_value(web_cookie, "ltuid", "ltuid_v2", "account_id")
+        if not ltoken or not ltuid:
+            result["errors"].append("活动 Cookie 缺少 ltoken/ltuid")
+            return result
+        row["ltoken"] = ltoken
+        row["ltuid"] = ltuid
+        row["ltoken_at"] = datetime.now(CHINA_TZ).timestamp()
 
         for activity in activities:
             name = activity["name"]
             try:
-                if app_mode:
-                    info = await self.api.activity_info_app(
-                        client,
-                        activity["act_id"],
-                        activity["signgame"],
-                        cookie,
-                    )
-                else:
-                    info = await self.api.activity_info(
-                        client,
-                        activity["act_id"],
-                        activity["signgame"],
-                        ltoken,
-                        ltuid,
-                    )
+                info = await self.api.activity_info(
+                    client,
+                    activity["act_id"],
+                    activity["signgame"],
+                    ltoken,
+                    ltuid,
+                )
                 signed = bool(info.get("is_sign") or info.get("isSign"))
                 if signed:
                     result["activities"][name] = "skip"
                     continue
-                if app_mode:
-                    ok, message = await self.api.activity_sign_app(
-                        client,
-                        activity["act_id"],
-                        activity["signgame"],
-                        cookie,
-                    )
-                else:
-                    ok, message = await self.api.activity_sign(
-                        client,
-                        activity["act_id"],
-                        activity["signgame"],
-                        ltoken,
-                        ltuid,
-                    )
+                ok, message = await self.api.activity_sign(
+                    client,
+                    activity["act_id"],
+                    activity["signgame"],
+                    ltoken,
+                    ltuid,
+                )
                 result["activities"][name] = "ok" if ok else f"fail:{message}"
                 if not ok:
                     result["errors"].append(f"{name}：{message}")
@@ -190,10 +191,12 @@ class SigninService:
         }
         errors: list[str] = []
 
+        cookies = self.activity_cookies()
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-            for rows in users.values():
+            for qq, rows in users.items():
+                web_cookie = cookies.get(str(qq), "")
                 for index, row in enumerate(rows, start=1):
-                    result = await self.sign_row(client, row)
+                    result = await self.sign_row(client, row, web_cookie)
                     community_value = str(result["community"])
                     if community_value == "ok":
                         community["ok"] += 1

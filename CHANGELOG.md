@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.28 - 2026-12-04
+
+### Changed
+
+- 活动签到改用配置里的网页 Cookie：`signin.activity_cookies` 按 QQ 号填 `ltoken`/`ltuid`，不再尝试用 stoken 换票；没填的人只跑社区签到并在汇总里注明“未配置活动 Cookie”。
+
 ## Xver 1.1.27 - 2026-12-04
 
 ### Fixed
