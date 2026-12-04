@@ -19,6 +19,8 @@ PASSPORT_API = "https://passport-api.mihoyo.com"
 QR_CREATE_URL = f"{PASSPORT_API}/account/ma-cn-passport/app/createQRLogin"
 QR_QUERY_URL = f"{PASSPORT_API}/account/ma-cn-passport/app/queryQRLoginStatus"
 SIGN_IN_URL = f"{BBS_API}/apihub/app/api/signIn"
+LTOKEN_URL = f"{PASSPORT_API}/account/auth/api/getLTokenBySToken"
+LUNA_BASE = "https://api-takumi.mihoyo.com/event/luna"
 
 CHINA_TZ = timezone(timedelta(hours=8))
 
@@ -153,6 +155,95 @@ class Miyoushe:
                 return {"stoken": stoken, "mid": mid, "stuid": stuid}
             await asyncio.sleep(2)
         raise TimeoutError("扫码超时")
+
+    # ------------------------------------------------------------ 活动签到
+
+    async def get_ltoken(
+        self,
+        client: httpx.AsyncClient,
+        stoken: str,
+        mid: str,
+    ) -> tuple[str, str]:
+        """用 stoken 换取活动接口需要的 ltoken/ltuid。"""
+
+        headers = {
+            "User-Agent": PASSPORT_APP_UA,
+            "x-rpc-app_version": PASSPORT_APP_VERSION,
+            "x-rpc-client_type": "5",
+            "x-rpc-device_id": self.device_id,
+            "x-rpc-app_id": PASSPORT_APP_ID,
+            "Cookie": f"mid={mid};stoken={stoken}",
+            "DS": ds_x4(query=f"stoken={stoken}"),
+        }
+        response = await client.get(
+            LTOKEN_URL,
+            params={"stoken": stoken},
+            headers=headers,
+        )
+        data = response.json()
+        payload = data.get("data") or {}
+        ltoken = str(payload.get("ltoken") or "")
+        ltuid = str(payload.get("uid") or payload.get("ltuid") or "")
+        if str(data.get("retcode")) != "0" or not ltoken or not ltuid:
+            raise MiyousheError(
+                f"{data.get('message') or '换票失败'}({data.get('retcode')})",
+            )
+        return ltoken, ltuid
+
+    def _luna_headers(self, signgame: str, ltoken: str, ltuid: str) -> dict[str, str]:
+        return {
+            "User-Agent": MIYOUSHE_UA,
+            "x-rpc-signgame": signgame,
+            "x-rpc-app_id": PASSPORT_APP_ID,
+            "x-rpc-client_type": "5",
+            "x-rpc-ltoken": ltoken,
+            "Cookie": f"ltuid={ltuid};ltoken={ltoken}",
+            "DS": ds_x4(),
+        }
+
+    async def activity_info(
+        self,
+        client: httpx.AsyncClient,
+        act_id: str,
+        signgame: str,
+        ltoken: str,
+        ltuid: str,
+    ) -> dict[str, Any]:
+        response = await client.get(
+            f"{LUNA_BASE}/{signgame}/info",
+            params={"act_id": act_id, "lang": "zh-cn"},
+            headers=self._luna_headers(signgame, ltoken, ltuid),
+        )
+        data = response.json()
+        logger.info("活动签到 info 响应：%s", json.dumps(data, ensure_ascii=False)[:400])
+        if str(data.get("retcode")) != "0":
+            raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
+        payload = data.get("data") or {}
+        return payload if isinstance(payload, dict) else {}
+
+    async def activity_sign(
+        self,
+        client: httpx.AsyncClient,
+        act_id: str,
+        signgame: str,
+        ltoken: str,
+        ltuid: str,
+    ) -> tuple[bool, str]:
+        response = await client.post(
+            f"{LUNA_BASE}/{signgame}/sign",
+            params={"act_id": act_id, "lang": "zh-cn"},
+            headers=self._luna_headers(signgame, ltoken, ltuid),
+            json={},
+        )
+        data = response.json()
+        logger.info("活动签到 sign 响应：%s", json.dumps(data, ensure_ascii=False)[:400])
+        code = data.get("retcode")
+        message = str(data.get("message") or "签到失败")
+        if str(code) == "0":
+            return True, "签到成功"
+        if str(code) in {"-5003", "1008"} or "已签" in message or "重复" in message:
+            return True, "今天已经签过了"
+        return False, f"{message}({code})"
 
     # ------------------------------------------------------------ 社区签到
 

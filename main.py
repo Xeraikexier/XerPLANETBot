@@ -223,6 +223,10 @@ class PlanetBot(Star):
             yield event.plain_result(await self._remove(event, argument))
             return
 
+        if action in {"清空绑定", "清除绑定"}:
+            yield event.plain_result(await self._clear_bindings(event))
+            return
+
         if action == "自动签到":
             yield event.plain_result(await self._auto_sign(event, argument))
             return
@@ -409,6 +413,14 @@ class PlanetBot(Star):
             lines.append(f"{index}. {row.get('name') or '米游社账号'}（UID {masked}）")
         return "\n".join(lines)
 
+    async def _clear_bindings(self, event: AstrMessageEvent) -> str:
+        if event.get_group_id() and not event.is_admin():
+            return "❌ 清空绑定仅允许群管理员操作。"
+        bindings = await self._bindings()
+        count = sum(len(rows) for rows in bindings.values())
+        await self._save_bindings({})
+        return f"🧹 已清空全部成员绑定，共 {count} 个账号。"
+
     async def _remove(self, event: AstrMessageEvent, argument: str) -> str:
         qq = event.get_sender_id()
         bindings = await self._bindings()
@@ -461,25 +473,39 @@ class PlanetBot(Star):
 
     async def _manual_sign(self, event: AstrMessageEvent) -> str:
         qq = event.get_sender_id()
-        rows = (await self._bindings()).get(qq) or []
+        bindings = await self._bindings()
+        rows = bindings.get(qq) or []
         if not rows:
             return "还没有绑定账号，先发 /pl 扫码绑定。"
 
-        lines = ["📝 米游社签到结果"]
+        community_lines: list[str] = []
+        activity_lines: list[str] = []
+        error_lines: list[str] = []
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
             for index, row in enumerate(rows, start=1):
-                cookie = Miyoushe.build_cookie(
-                    str(row.get("stuid") or ""),
-                    str(row.get("stoken") or ""),
-                    str(row.get("mid") or ""),
-                )
-                try:
-                    success, message = await self.api.sign_in(client, cookie)
-                except Exception:
-                    success, message = False, "请求异常"
-                    logger.warning("手动签到请求失败", exc_info=True)
-                mark = "✅" if success else "❌"
-                lines.append(f"{index}. {mark} {message}")
+                result = await self.signin.sign_row(client, row)
+                community = str(result["community"])
+                mark = "✅" if community == "ok" else "❌"
+                detail = "签到成功" if community == "ok" else community.removeprefix("fail:")
+                community_lines.append(f"{index}. {mark} {detail}")
+                for name, value in result["activities"].items():
+                    ok = value == "ok"
+                    skip = value == "skip"
+                    symbol = "✅" if ok else ("⏭️" if skip else "❌")
+                    text = (
+                        "签到成功"
+                        if ok
+                        else ("今天已签过" if skip else value.removeprefix("fail:"))
+                    )
+                    activity_lines.append(f"{index}. {name} {symbol} {text}")
+                error_lines.extend(result["errors"])
+        await self._save_bindings(bindings)
+
+        lines = ["📝 米游社签到结果", "社区签到：", *community_lines]
+        if activity_lines:
+            lines.extend(["", "活动签到：", *activity_lines])
+        if error_lines:
+            lines.extend(["", "异常：" + "；".join(error_lines[:4])])
         return "\n".join(lines)
 
     async def _status_text(self) -> str:

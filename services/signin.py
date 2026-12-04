@@ -1,4 +1,4 @@
-"""每日自动签到：串行执行，随机间隔，结果汇总发到开启的群。"""
+"""每日签到：社区签到 + 活动签到，串行执行、分开统计。"""
 
 from __future__ import annotations
 
@@ -41,6 +41,25 @@ class SigninService:
         minute = int(self.section().get("minute", 10) or 10)
         return min(max(hour, 0), 23), min(max(minute, 0), 59)
 
+    def activities(self) -> list[dict[str, str]]:
+        value = self.section().get("activities")
+        rows = value if isinstance(value, list) else []
+        result = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            act_id = str(row.get("act_id") or "").strip()
+            signgame = str(row.get("signgame") or "hyg").strip()
+            if act_id:
+                result.append(
+                    {
+                        "name": str(row.get("name") or act_id).strip(),
+                        "act_id": act_id,
+                        "signgame": signgame,
+                    },
+                )
+        return result
+
     async def bindings(self) -> dict[str, list[dict[str, Any]]]:
         value = await self.plugin.get_kv_data(KV_BINDINGS, {})
         return value if isinstance(value, dict) else {}
@@ -52,53 +71,161 @@ class SigninService:
     async def set_groups(self, groups: list[str]) -> None:
         await self.plugin.put_kv_data(KV_GROUPS, groups)
 
-    async def run_all(self, notify: bool = True) -> dict[str, int]:
+    # ------------------------------------------------------------ 换票
+
+    async def _ltoken(
+        self,
+        client: httpx.AsyncClient,
+        row: dict[str, Any],
+    ) -> tuple[str, str]:
+        cached_ltoken = str(row.get("ltoken") or "")
+        cached_uid = str(row.get("ltuid") or "")
+        cached_at = float(row.get("ltoken_at") or 0)
+        now = datetime.now(CHINA_TZ).timestamp()
+        if cached_ltoken and cached_uid and now - cached_at < 86400:
+            return cached_ltoken, cached_uid
+        ltoken, ltuid = await self.api.get_ltoken(
+            client,
+            str(row.get("stoken") or ""),
+            str(row.get("mid") or ""),
+        )
+        row["ltoken"] = ltoken
+        row["ltuid"] = ltuid
+        row["ltoken_at"] = now
+        return ltoken, ltuid
+
+    # ------------------------------------------------------------ 单个账号
+
+    async def sign_row(
+        self,
+        client: httpx.AsyncClient,
+        row: dict[str, Any],
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "community": "",
+            "activities": {},
+            "errors": [],
+        }
+        cookie = Miyoushe.build_cookie(
+            str(row.get("stuid") or ""),
+            str(row.get("stoken") or ""),
+            str(row.get("mid") or ""),
+        )
+        try:
+            ok, message = await self.api.sign_in(client, cookie)
+            result["community"] = "ok" if ok else f"fail:{message}"
+        except Exception:
+            logger.warning("社区签到请求异常", exc_info=True)
+            result["community"] = "fail:请求异常"
+
+        activities = self.activities()
+        if not activities:
+            return result
+        try:
+            ltoken, ltuid = await self._ltoken(client, row)
+        except Exception as exc:
+            result["errors"].append(f"换票失败：{exc}")
+            return result
+
+        for activity in activities:
+            name = activity["name"]
+            try:
+                info = await self.api.activity_info(
+                    client,
+                    activity["act_id"],
+                    activity["signgame"],
+                    ltoken,
+                    ltuid,
+                )
+                signed = bool(info.get("is_sign") or info.get("isSign"))
+                if signed:
+                    result["activities"][name] = "skip"
+                    continue
+                ok, message = await self.api.activity_sign(
+                    client,
+                    activity["act_id"],
+                    activity["signgame"],
+                    ltoken,
+                    ltuid,
+                )
+                result["activities"][name] = "ok" if ok else f"fail:{message}"
+                if not ok:
+                    result["errors"].append(f"{name}：{message}")
+            except Exception as exc:
+                logger.warning("活动签到异常：%s", name, exc_info=True)
+                result["activities"][name] = f"fail:{exc}"
+                result["errors"].append(f"{name}：{exc}")
+            await asyncio.sleep(random.uniform(2, 5))
+        return result
+
+    # ------------------------------------------------------------ 批量
+
+    async def run_all(self, notify: bool = True) -> dict[str, Any]:
         users = await self.bindings()
         total_users = sum(1 for rows in users.values() if rows)
         total_accounts = sum(len(rows) for rows in users.values())
-        ok = 0
-        failed = 0
+        community = {"ok": 0, "skip": 0, "fail": 0}
+        activity_stats: dict[str, dict[str, int]] = {
+            item["name"]: {"ok": 0, "skip": 0, "fail": 0} for item in self.activities()
+        }
+        errors: list[str] = []
+
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
             for rows in users.values():
-                for row in rows:
-                    cookie = Miyoushe.build_cookie(
-                        str(row.get("stuid") or ""),
-                        str(row.get("stoken") or ""),
-                        str(row.get("mid") or ""),
-                    )
-                    try:
-                        success, message = await self.api.sign_in(client, cookie)
-                    except Exception:
-                        success, message = False, "请求异常"
-                        logger.warning("米游社签到请求失败", exc_info=True)
-                    if success:
-                        ok += 1
-                    else:
-                        failed += 1
-                        logger.warning("米游社签到失败：%s", message)
-                    await asyncio.sleep(random.uniform(5, 15))
+                for index, row in enumerate(rows, start=1):
+                    result = await self.sign_row(client, row)
+                    community_value = str(result["community"])
+                    if community_value == "ok":
+                        community["ok"] += 1
+                    elif community_value.startswith("fail"):
+                        community["fail"] += 1
+                        errors.append(
+                            f"{row.get('name') or '账号'}{index} 社区：{community_value[5:]}",
+                        )
+                    for name, value in result["activities"].items():
+                        bucket = activity_stats.setdefault(name, {"ok": 0, "skip": 0, "fail": 0})
+                        if value == "ok":
+                            bucket["ok"] += 1
+                        elif value == "skip":
+                            bucket["skip"] += 1
+                        else:
+                            bucket["fail"] += 1
+                    errors.extend(result["errors"])
+                    await asyncio.sleep(random.uniform(3, 8))
 
-        summary = (
-            "米游社自动签到已执行\n"
-            f"用户数：{total_users}\n"
-            f"账号数：{total_accounts}\n"
-            f"成功数：{ok}\n"
-            f"失败数：{failed}"
-        )
+        await self.plugin.put_kv_data(KV_BINDINGS, users)
+
+        lines = [
+            "米游社自动签到已执行",
+            f"用户数：{total_users}",
+            f"账号数：{total_accounts}",
+            "社区签到：成功 {ok} / 已签 {skip} / 失败 {fail}".format(
+                ok=community["ok"],
+                skip=community["skip"],
+                fail=community["fail"],
+            ),
+        ]
+        for name, stats in activity_stats.items():
+            lines.append(
+                f"活动「{name}」：成功 {stats['ok']} / 已签 {stats['skip']} / 失败 {stats['fail']}",
+            )
+        if errors:
+            lines.append("异常：" + "；".join(errors[:6]))
+        summary = "\n".join(lines)
+
         if notify:
             for umo in await self.groups():
                 try:
-                    await self.plugin.context.send_message(
-                        umo,
-                        MessageChain([Plain(summary)]),
-                    )
+                    await self.plugin.context.send_message(umo, MessageChain([Plain(summary)]))
                 except Exception:
                     logger.warning("签到汇总发送失败：%s", umo, exc_info=True)
         return {
             "users": total_users,
             "accounts": total_accounts,
-            "ok": ok,
-            "failed": failed,
+            "community": community,
+            "activities": activity_stats,
+            "errors": errors,
+            "text": summary,
         }
 
     async def tick(self) -> None:
