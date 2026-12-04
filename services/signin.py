@@ -18,6 +18,7 @@ CHINA_TZ = timezone(timedelta(hours=8))
 KV_BINDINGS = "bindings"
 KV_GROUPS = "signin_groups"
 KV_LAST = "signin_last_date"
+KV_COOKIES = "activity_cookies"
 
 
 class SigninService:
@@ -41,10 +42,10 @@ class SigninService:
         minute = int(self.section().get("minute", 10) or 10)
         return min(max(hour, 0), 23), min(max(minute, 0), 59)
 
-    def activity_cookies(self) -> dict[str, str]:
+    async def activity_cookies(self) -> dict[str, str]:
+        result: dict[str, str] = {}
         value = self.section().get("activity_cookies")
         rows = value if isinstance(value, list) else []
-        result: dict[str, str] = {}
         for row in rows:
             if not isinstance(row, dict):
                 continue
@@ -52,7 +53,18 @@ class SigninService:
             cookie = str(row.get("cookie") or "").strip()
             if qq and cookie:
                 result[qq] = cookie
+        stored = await self.plugin.get_kv_data(KV_COOKIES, {})
+        if isinstance(stored, dict):
+            for qq, cookie in stored.items():
+                if str(qq).strip() and str(cookie).strip():
+                    result[str(qq).strip()] = str(cookie).strip()
         return result
+
+    async def save_cookie(self, qq: str, cookie: str) -> None:
+        stored = await self.plugin.get_kv_data(KV_COOKIES, {})
+        data = stored if isinstance(stored, dict) else {}
+        data[str(qq)] = cookie
+        await self.plugin.put_kv_data(KV_COOKIES, data)
 
     def activities(self) -> list[dict[str, str]]:
         value = self.section().get("activities")
@@ -191,7 +203,7 @@ class SigninService:
         }
         errors: list[str] = []
 
-        cookies = self.activity_cookies()
+        cookies = await self.activity_cookies()
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
             for qq, rows in users.items():
                 web_cookie = cookies.get(str(qq), "")

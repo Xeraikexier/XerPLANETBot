@@ -1,5 +1,12 @@
 # Changelog
 
+## Xver 1.1.29 - 2026-12-04
+
+### Added
+
+- `/pl 账号录入 <QQ号> <Cookie>`（管理员）：Cookie 里有 `ltoken/ltuid` 就存为活动签到凭证，有 `stoken` 就同时补社区签到绑定；发送后尽量自动撤回，不成功会提示手动撤回。
+- 活动 Cookie 同时支持配置读取和 KV 存储，命令录入的优先。
+
 ## Xver 1.1.28 - 2026-12-04
 
 ### Changed
