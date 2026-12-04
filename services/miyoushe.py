@@ -25,6 +25,7 @@ WEB_SALT = "G1ktdwFL4IyGkHuuWSmz0wUe9Db9scyK"
 APP_VERSION = "2.109.0"
 LUNA_BASE = "https://api-takumi.mihoyo.com/event/luna"
 BINDING_URL = "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie"
+COOKIE_TOKEN_URL = "https://api-takumi.mihoyo.com/auth/api/getCookieAccountInfoBySToken"
 
 CHINA_TZ = timezone(timedelta(hours=8))
 
@@ -261,12 +262,50 @@ class Miyoushe:
         rows = (data.get("data") or {}).get("list") or []
         return [row for row in rows if isinstance(row, dict)]
 
+    async def get_cookie_token(
+        self,
+        client: httpx.AsyncClient,
+        stoken: str,
+        mid: str,
+    ) -> str:
+        """用 stoken 换 cookie_token，活动接口的 Cookie 需要它。"""
+
+        headers = {
+            "Accept": "application/json, text/plain, */*",
+            "User-Agent": (
+                "Mozilla/5.0 (Linux; Android 12; Unspecified Device) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
+                f"Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/{APP_VERSION}"
+            ),
+            "x-rpc-app_version": APP_VERSION,
+            "x-rpc-client_type": "5",
+            "Origin": "https://webstatic.mihoyo.com",
+            "Referer": "https://webstatic.mihoyo.com/",
+            "X-Requested-With": "com.mihoyo.hyperion",
+            "x-rpc-device_id": self.device_id,
+            "Cookie": f"stoken={stoken}; mid={mid}",
+        }
+        response = await client.get(
+            COOKIE_TOKEN_URL,
+            params={"stoken": stoken},
+            headers=headers,
+        )
+        data = response.json()
+        payload = data.get("data") or {}
+        value = payload.get("cookie_token") or payload.get("cookie_token_v2")
+        if not value:
+            raise MiyousheError(
+                f"{data.get('message') or '换 cookie_token 失败'}({data.get('retcode')})",
+            )
+        return str(value)
+
     def _luna_headers(
         self,
         signgame: str,
         ltoken: str,
         ltuid: str,
         query: str = "",
+        cookie_token: str = "",
     ) -> dict[str, str]:
         return {
             "Accept": "application/json, text/plain, */*",
@@ -286,7 +325,10 @@ class Miyoushe:
             "x-rpc-channel": "miyousheluodi",
             "x-rpc-signgame": signgame,
             "x-rpc-ltoken": ltoken,
-            "Cookie": f"ltuid={ltuid};ltoken={ltoken}",
+            "Cookie": (
+                f"ltuid={ltuid};ltoken={ltoken}"
+                + (f";cookie_token={cookie_token}" if cookie_token else "")
+            ),
             # 新版网页端 salt，DS v1 只签 salt/t/r。
             "DS": ds_v1(WEB_SALT),
         }
@@ -361,6 +403,7 @@ class Miyoushe:
         ltuid: str,
         uid: str = "",
         region: str = "",
+        cookie_token: str = "",
     ) -> dict[str, Any]:
         query = f"act_id={act_id}&lang=zh-cn"
         if uid:
@@ -369,7 +412,7 @@ class Miyoushe:
             query += f"&region={region}"
         response = await client.get(
             f"{LUNA_BASE}/{signgame}/info?{query}",
-            headers=self._luna_headers(signgame, ltoken, ltuid, query),
+            headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token),
         )
         data = response.json()
         logger.info("活动签到 info 响应：%s", json.dumps(data, ensure_ascii=False)[:400])
@@ -387,6 +430,7 @@ class Miyoushe:
         ltuid: str,
         uid: str = "",
         region: str = "",
+        cookie_token: str = "",
     ) -> tuple[bool, str]:
         query = f"act_id={act_id}&lang=zh-cn"
         body: dict[str, str] = {"act_id": act_id}
@@ -396,7 +440,7 @@ class Miyoushe:
             body["region"] = region
         response = await client.post(
             f"{LUNA_BASE}/{signgame}/sign?{query}",
-            headers=self._luna_headers(signgame, ltoken, ltuid, query),
+            headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token),
             json=body,
         )
         data = response.json()

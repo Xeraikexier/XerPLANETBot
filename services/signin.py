@@ -161,6 +161,22 @@ class SigninService:
         row["ltuid"] = ltuid
         row["ltoken_at"] = datetime.now(CHINA_TZ).timestamp()
 
+        cookie_token = self.api.cookie_value(
+            web_cookie,
+            "cookie_token",
+            "cookie_token_v2",
+        )
+        if not cookie_token:
+            try:
+                cookie_token = await self.api.get_cookie_token(
+                    client,
+                    str(row.get("stoken") or ""),
+                    str(row.get("mid") or ""),
+                )
+                row["cookie_token"] = cookie_token
+            except Exception as exc:
+                logger.warning("补 cookie_token 失败：%s", exc)
+
         game_uid = str(row.get("game_uid") or "")
         region = str(row.get("region") or "")
         if not game_uid or not region:
@@ -192,6 +208,7 @@ class SigninService:
                     ltuid,
                     game_uid,
                     region,
+                    cookie_token,
                 )
                 signed = bool(info.get("is_sign") or info.get("isSign"))
                 if signed:
@@ -205,6 +222,7 @@ class SigninService:
                     ltuid,
                     game_uid,
                     region,
+                    cookie_token,
                 )
                 result["activities"][name] = "ok" if ok else f"fail:{message}"
                 if not ok:

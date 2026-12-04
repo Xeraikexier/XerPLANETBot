@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.32 - 2026-12-04
+
+### Fixed
+
+- 活动接口仍 `-100`：Cookie 里缺 `cookie_token`，现在优先用网页 Cookie 自带的，没有就用 `stoken` 调 `getCookieAccountInfoBySToken` 补上并缓存。
+
 ## Xver 1.1.31 - 2026-12-04
 
 ### Added
