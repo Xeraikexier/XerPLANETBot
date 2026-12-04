@@ -271,12 +271,23 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
             if image:
                 chain.chain.append(Image.fromFileSystem(image))
             chain.chain.append(Plain(link))
+            delivered = False
             for umo in targets:
-                try:
-                    await self.plugin.context.send_message(umo, chain)
-                except Exception:
-                    logger.warning("资讯推送失败：%s", umo, exc_info=True)
-            if not test:
+                for attempt in range(2):
+                    try:
+                        await self.plugin.context.send_message(umo, chain)
+                        delivered = True
+                        break
+                    except Exception:
+                        logger.warning(
+                            "资讯推送失败：%s（第 %d 次）",
+                            umo,
+                            attempt + 1,
+                            exc_info=True,
+                        )
+                        await asyncio.sleep(2)
+            # 发送失败就不标记已读，下一轮会重试。
+            if not test and delivered:
                 seen.append(item["id"])
         if not test:
             await self.plugin.put_kv_data(KV_SEEN, seen[-200:])
