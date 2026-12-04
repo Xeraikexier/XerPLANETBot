@@ -11,6 +11,33 @@
       }
     }
   },
+  "lottery": {
+    "description": "星空街市抽奖",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "总开关",
+        "type": "bool",
+        "default": true
+      },
+      "hour": {
+        "description": "播报小时",
+        "type": "int",
+        "default": 21
+      },
+      "minute": {
+        "description": "播报分钟",
+        "type": "int",
+        "default": 0
+      },
+      "slots": {
+        "description": "号码数量",
+        "type": "int",
+        "default": 6,
+        "hint": "默认 1~6，按报名顺序循环分配"
+      }
+    }
+  },
   "signin": {
     "description": "每日自动签到",
     "type": "object",

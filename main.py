@@ -18,6 +18,7 @@ from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import At, Image, Plain
 from astrbot.api.star import Context, Star, register
 
+from .services.lottery import LotteryService
 from .services.miyoushe import Miyoushe
 from .services.neighbors import NeighborService
 from .services.news import KV_SUBS, NewsService
@@ -64,6 +65,13 @@ HELP_TEXT = """🌱 星布谷地助手
 资讯
 /pl news on|off|status|test|list [1-5]|doctor　资讯推送、预览与自检（管理员）
 
+星空街市抽奖
+/pl 抽奖报名　报名今天的抽奖
+/pl 退出报名　退出今天的抽奖
+/pl 自动报名　每天自动参加
+/pl 退出自动报名　关闭自动报名
+/pl 抽奖报名统计 on|off|status　抽奖播报开关与名单（管理员）
+
 图鉴
 /pl 小栖地｜礼物｜菜谱｜鲜花｜成就｜食材｜问苗｜星海　发送对应图片
 
@@ -84,6 +92,7 @@ class PlanetBot(Star):
         self.news = NewsService(self, self.api)
         self.signin = SigninService(self, self.api)
         self.neighbors = NeighborService(self)
+        self.lottery = LotteryService(self)
         self._loop_task: asyncio.Task[None] | None = None
         self._instance_id = f"{id(self)}-{int(time.time())}"
         self._generation = f"{self._instance_id}-{time.time_ns()}"
@@ -192,6 +201,10 @@ class PlanetBot(Star):
                     await self.news.push_once()
             except Exception:
                 logger.warning("资讯调度异常", exc_info=True)
+            try:
+                await self.lottery.tick()
+            except Exception:
+                logger.warning("抽奖播报调度异常", exc_info=True)
             await asyncio.sleep(60)
 
     # ------------------------------------------------------------ 指令入口
@@ -221,6 +234,26 @@ class PlanetBot(Star):
 
         if action in {"删除账号", "解绑", "删除"}:
             yield event.plain_result(await self._remove(event, argument))
+            return
+
+        if action in {"抽奖报名", "报名", "参加抽奖"}:
+            yield event.plain_result(await self._lottery_join(event))
+            return
+
+        if action in {"退出报名", "取消报名"}:
+            yield event.plain_result(await self._lottery_leave(event))
+            return
+
+        if action == "自动报名":
+            yield event.plain_result(await self._lottery_auto(event, True))
+            return
+
+        if action in {"退出自动报名", "取消自动报名"}:
+            yield event.plain_result(await self._lottery_auto(event, False))
+            return
+
+        if action in {"抽奖报名统计", "报名统计"}:
+            yield event.plain_result(await self._lottery_stats(event, argument))
             return
 
         if action == "自动签到":
@@ -423,6 +456,71 @@ class PlanetBot(Star):
         removed = rows.pop(index)
         await self._save_bindings(bindings)
         return f"✅ 已解除绑定：{removed.get('name') or '米游社账号'}。"
+
+    # ------------------------------------------------------------ 星空街市抽奖
+
+    @staticmethod
+    def _lottery_gid(event: AstrMessageEvent) -> str:
+        return str(event.get_group_id() or "")
+
+    @staticmethod
+    def _sender_name(event: AstrMessageEvent) -> str:
+        return str(event.get_sender_name() or event.get_sender_id())
+
+    async def _lottery_join(self, event: AstrMessageEvent) -> str:
+        gid = self._lottery_gid(event)
+        if not gid:
+            return "❌ 抽奖报名只能在群里用哦。"
+        result = await self.lottery.join(
+            gid,
+            str(event.get_sender_id()),
+            self._sender_name(event),
+        )
+        if result.get("duplicate"):
+            return f"🪐 你已经在名单里啦，是 {result['number']} 号~"
+        return (
+            "🪐 星空街市抽奖 · 报名成功！"
+            f"你是 {result['number']} 号，今天一共 {result['total']} 个人~"
+        )
+
+    async def _lottery_leave(self, event: AstrMessageEvent) -> str:
+        gid = self._lottery_gid(event)
+        if not gid:
+            return "❌ 这个指令只能在群里用哦。"
+        if await self.lottery.leave(gid, str(event.get_sender_id())):
+            return "🪐 已帮你退出今天的抽奖，明天再来玩咯！"
+        return "🪐 你今天还没报名呢，要不要先发 /pl 抽奖报名？"
+
+    async def _lottery_auto(self, event: AstrMessageEvent, enabled: bool) -> str:
+        gid = self._lottery_gid(event)
+        if not gid:
+            return "❌ 这个指令只能在群里用哦。"
+        qq = str(event.get_sender_id())
+        if enabled:
+            added = await self.lottery.auto_on(gid, qq, self._sender_name(event))
+            if added:
+                return "🪐 已开启自动报名，之后的每一天都会自动帮你占个位置~"
+            return "🪐 你已经在自动报名名单里啦，每天都会自动参加~"
+        if await self.lottery.auto_off(gid, qq):
+            return "🪐 已关闭自动报名，之后需要自己发 /pl 抽奖报名。"
+        return "🪐 你本来就没开自动报名呢~"
+
+    async def _lottery_stats(self, event: AstrMessageEvent, argument: str) -> str:
+        gid = self._lottery_gid(event)
+        if not gid:
+            return "❌ 这个指令只能在群里用哦。"
+        if not event.is_admin():
+            return "❌ 报名统计开关仅允许群管理员操作。"
+        action = argument.strip().casefold()
+        if action in {"on", "开", "开启"}:
+            await self.lottery.set_stats(gid, True)
+            return "✅ 已开启本群的抽奖播报，每天 21:00 发一条。"
+        if action in {"off", "关", "关闭"}:
+            await self.lottery.set_stats(gid, False)
+            return "✅ 已关闭本群的抽奖播报。"
+        state = await self.lottery._state(gid)
+        head = "🪐 抽奖播报：开启中" if state.get("on") else "🪐 抽奖播报：已关闭"
+        return head + "\n\n" + self.lottery.format_status(state.get("entries") or [])
 
     # ------------------------------------------------------------ 签到
 

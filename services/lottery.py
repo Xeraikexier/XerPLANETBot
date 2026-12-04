@@ -1,0 +1,230 @@
+"""星空街市抽奖：每日报名、1~6 号分配与 21:00 群播报。"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from astrbot.api import logger
+from astrbot.api.event import MessageChain
+from astrbot.api.message_components import At, Plain
+
+CHINA_TZ = timezone(timedelta(hours=8))
+KV_STATE = "lottery_state"
+KV_AUTO = "lottery_auto"
+
+
+class LotteryService:
+    def __init__(self, plugin: Any) -> None:
+        self.plugin = plugin
+
+    # ------------------------------------------------------------ 配置
+
+    def section(self) -> dict[str, Any]:
+        value = self.plugin.config.get("lottery")
+        return value if isinstance(value, dict) else {}
+
+    def enabled(self) -> bool:
+        return bool(self.section().get("enabled", True))
+
+    def run_time(self) -> tuple[int, int]:
+        hour = int(self.section().get("hour", 21) or 21)
+        minute = int(self.section().get("minute", 0) or 0)
+        return min(max(hour, 0), 23), min(max(minute, 0), 59)
+
+    def slots(self) -> int:
+        value = int(self.section().get("slots", 6) or 6)
+        return min(max(value, 1), 20)
+
+    # ------------------------------------------------------------ 存取
+
+    @staticmethod
+    def _today() -> str:
+        return datetime.now(CHINA_TZ).date().isoformat()
+
+    async def _states(self) -> dict[str, dict[str, Any]]:
+        value = await self.plugin.get_kv_data(KV_STATE, {})
+        return value if isinstance(value, dict) else {}
+
+    async def _save_states(self, data: dict[str, dict[str, Any]]) -> None:
+        await self.plugin.put_kv_data(KV_STATE, data)
+
+    async def _autos(self) -> dict[str, list[dict[str, str]]]:
+        value = await self.plugin.get_kv_data(KV_AUTO, {})
+        return value if isinstance(value, dict) else {}
+
+    async def _save_autos(self, data: dict[str, list[dict[str, str]]]) -> None:
+        await self.plugin.put_kv_data(KV_AUTO, data)
+
+    async def _state(self, gid: str) -> dict[str, Any]:
+        states = await self._states()
+        state = states.get(gid)
+        today = self._today()
+        if not isinstance(state, dict) or state.get("date") != today:
+            auto = (await self._autos()).get(gid) or []
+            entries = [
+                {"qq": str(row.get("qq") or ""), "name": str(row.get("name") or "")}
+                for row in auto
+                if isinstance(row, dict) and row.get("qq")
+            ]
+            state = {
+                "date": today,
+                "on": bool(state.get("on")) if isinstance(state, dict) else False,
+                "entries": entries,
+                "pushed": "",
+            }
+            states[gid] = state
+            await self._save_states(states)
+        state.setdefault("entries", [])
+        return state
+
+    # ------------------------------------------------------------ 编号
+
+    def _number_of(self, index: int) -> int:
+        return index % self.slots() + 1
+
+    def _number_map(self, entries: list[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]:
+        buckets: dict[int, list[dict[str, Any]]] = {}
+        for index, entry in enumerate(entries):
+            buckets.setdefault(self._number_of(index), []).append(entry)
+        return buckets
+
+    # ------------------------------------------------------------ 报名
+
+    async def join(
+        self,
+        gid: str,
+        qq: str,
+        name: str,
+    ) -> dict[str, Any]:
+        state = await self._state(gid)
+        entries = state["entries"]
+        for index, entry in enumerate(entries):
+            if str(entry.get("qq")) == qq:
+                return {"ok": False, "duplicate": True, "number": self._number_of(index)}
+        entries.append({"qq": qq, "name": name})
+        states = await self._states()
+        states[gid] = state
+        await self._save_states(states)
+        return {
+            "ok": True,
+            "duplicate": False,
+            "number": self._number_of(len(entries) - 1),
+            "total": len(entries),
+        }
+
+    async def leave(self, gid: str, qq: str) -> bool:
+        state = await self._state(gid)
+        entries = state["entries"]
+        kept = [entry for entry in entries if str(entry.get("qq")) != qq]
+        if len(kept) == len(entries):
+            return False
+        state["entries"] = kept
+        states = await self._states()
+        states[gid] = state
+        await self._save_states(states)
+        return True
+
+    async def auto_on(self, gid: str, qq: str, name: str) -> bool:
+        autos = await self._autos()
+        rows = autos.setdefault(gid, [])
+        if any(str(row.get("qq")) == qq for row in rows):
+            return False
+        rows.append({"qq": qq, "name": name})
+        await self._save_autos(autos)
+        await self.join(gid, qq, name)
+        return True
+
+    async def auto_off(self, gid: str, qq: str) -> bool:
+        autos = await self._autos()
+        rows = autos.get(gid) or []
+        kept = [row for row in rows if str(row.get("qq")) != qq]
+        if len(kept) == len(rows):
+            return False
+        autos[gid] = kept
+        await self._save_autos(autos)
+        return True
+
+    # ------------------------------------------------------------ 统计开关
+
+    async def set_stats(self, gid: str, enabled: bool) -> None:
+        state = await self._state(gid)
+        state["on"] = enabled
+        states = await self._states()
+        states[gid] = state
+        await self._save_states(states)
+
+    async def stats_on(self, gid: str) -> bool:
+        return bool((await self._state(gid)).get("on"))
+
+    # ------------------------------------------------------------ 播报
+
+    def _build_message(
+        self,
+        entries: list[dict[str, Any]],
+    ) -> MessageChain:
+        chain = MessageChain()
+        chain.chain.append(Plain("🪐星空街市抽奖🪐\n"))
+        if not entries:
+            chain.chain.append(Plain("今天没人报名，明天再来玩咯！"))
+            return chain
+        buckets = self._number_map(entries)
+        for number in range(1, self.slots() + 1):
+            people = buckets.get(number) or []
+            chain.chain.append(Plain(f"{number}号："))
+            if not people:
+                chain.chain.append(Plain("~\n"))
+                continue
+            for index, person in enumerate(people):
+                if index:
+                    chain.chain.append(Plain(" "))
+                chain.chain.append(At(qq=str(person.get("qq") or "")))
+            chain.chain.append(Plain("\n"))
+        chain.chain.append(Plain("集合啦！"))
+        return chain
+
+    async def push_group(self, gid: str) -> bool:
+        state = await self._state(gid)
+        entries = state.get("entries") or []
+        umo = f"aiocqhttp:GroupMessage:{gid}"
+        try:
+            await self.plugin.context.send_message(umo, self._build_message(entries))
+        except Exception:
+            logger.warning("抽奖播报发送失败：%s", gid, exc_info=True)
+            return False
+        return True
+
+    async def tick(self) -> None:
+        if not self.enabled():
+            return
+        hour, minute = self.run_time()
+        now = datetime.now(CHINA_TZ)
+        if now.hour != hour or now.minute != minute:
+            return
+        states = await self._states()
+        today = self._today()
+        for gid in list(states.keys()):
+            state = await self._state(gid)
+            if not state.get("on"):
+                continue
+            if state.get("pushed") == today:
+                continue
+            if await self.push_group(gid):
+                state["pushed"] = today
+                states[gid] = state
+                await self._save_states(states)
+
+    # ------------------------------------------------------------ 展示
+
+    def format_status(self, entries: list[dict[str, Any]]) -> str:
+        lines = ["🪐当前报名名单"]
+        if not entries:
+            lines.append("还没人报名呢~")
+            return "\n".join(lines)
+        buckets = self._number_map(entries)
+        for number in range(1, self.slots() + 1):
+            people = buckets.get(number) or []
+            names = "、".join(str(person.get("name") or person.get("qq")) for person in people)
+            lines.append(f"{number}号：{names or '~'}")
+        lines.append(f"共 {len(entries)} 人")
+        return "\n".join(lines)
