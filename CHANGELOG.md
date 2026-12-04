@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.26 - 2026-12-04
+
+### Changed
+
+- 换票失败时不再硬塞 stoken 当 ltoken，改为走 App 方式：`x-rpc-client_type: 2` + BBS 版本 + `x-rpc-signgame` + stoken Cookie 调活动接口，两条路都失败才报错。
+
 ## Xver 1.1.25 - 2026-12-04
 
 ### Fixed

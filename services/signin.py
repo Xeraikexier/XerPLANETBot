@@ -84,18 +84,12 @@ class SigninService:
         now = datetime.now(CHINA_TZ).timestamp()
         if cached_ltoken and cached_uid and now - cached_at < 86400:
             return cached_ltoken, cached_uid
-        try:
-            ltoken, ltuid = await self.api.get_ltoken(
-                client,
-                str(row.get("stoken") or ""),
-                str(row.get("mid") or ""),
-                str(row.get("stuid") or ""),
-            )
-        except Exception as exc:
-            # 换票失败时兜底：直接用 stoken 当 ltoken 试一次活动接口。
-            logger.warning("换票失败，改用 stoken 直连活动接口：%s", exc)
-            ltoken = str(row.get("stoken") or "")
-            ltuid = str(row.get("stuid") or "")
+        ltoken, ltuid = await self.api.get_ltoken(
+            client,
+            str(row.get("stoken") or ""),
+            str(row.get("mid") or ""),
+            str(row.get("stuid") or ""),
+        )
         row["ltoken"] = ltoken
         row["ltuid"] = ltuid
         row["ltoken_at"] = now
@@ -128,33 +122,52 @@ class SigninService:
         activities = self.activities()
         if not activities:
             return result
+        app_mode = False
+        ltoken = ""
+        ltuid = ""
         try:
             ltoken, ltuid = await self._ltoken(client, row)
         except Exception as exc:
-            result["errors"].append(f"换票失败：{exc}")
-            return result
+            logger.warning("换票失败，改用 App 方式调活动接口：%s", exc)
+            app_mode = True
 
         for activity in activities:
             name = activity["name"]
             try:
-                info = await self.api.activity_info(
-                    client,
-                    activity["act_id"],
-                    activity["signgame"],
-                    ltoken,
-                    ltuid,
-                )
+                if app_mode:
+                    info = await self.api.activity_info_app(
+                        client,
+                        activity["act_id"],
+                        activity["signgame"],
+                        cookie,
+                    )
+                else:
+                    info = await self.api.activity_info(
+                        client,
+                        activity["act_id"],
+                        activity["signgame"],
+                        ltoken,
+                        ltuid,
+                    )
                 signed = bool(info.get("is_sign") or info.get("isSign"))
                 if signed:
                     result["activities"][name] = "skip"
                     continue
-                ok, message = await self.api.activity_sign(
-                    client,
-                    activity["act_id"],
-                    activity["signgame"],
-                    ltoken,
-                    ltuid,
-                )
+                if app_mode:
+                    ok, message = await self.api.activity_sign_app(
+                        client,
+                        activity["act_id"],
+                        activity["signgame"],
+                        cookie,
+                    )
+                else:
+                    ok, message = await self.api.activity_sign(
+                        client,
+                        activity["act_id"],
+                        activity["signgame"],
+                        ltoken,
+                        ltuid,
+                    )
                 result["activities"][name] = "ok" if ok else f"fail:{message}"
                 if not ok:
                     result["errors"].append(f"{name}：{message}")

@@ -226,6 +226,67 @@ class Miyoushe:
             "DS": ds_x4(),
         }
 
+    def _app_headers(self, signgame: str, cookie: str) -> dict[str, str]:
+        return {
+            "User-Agent": MIYOUSHE_UA,
+            "Cookie": cookie,
+            "x-rpc-client_type": "2",
+            "x-rpc-app_version": BBS_VERSION,
+            "x-rpc-device_id": self.device_id,
+            "x-rpc-signgame": signgame,
+            "DS": ds_v1(BBS_SALT),
+        }
+
+    async def activity_info_app(
+        self,
+        client: httpx.AsyncClient,
+        act_id: str,
+        signgame: str,
+        cookie: str,
+    ) -> dict[str, Any]:
+        """App 端方式：直接用 stoken Cookie 调活动接口。"""
+
+        response = await client.get(
+            f"{LUNA_BASE}/{signgame}/info",
+            params={"act_id": act_id, "lang": "zh-cn"},
+            headers=self._app_headers(signgame, cookie),
+        )
+        data = response.json()
+        logger.info(
+            "活动签到 info(App) 响应：%s",
+            json.dumps(data, ensure_ascii=False)[:400],
+        )
+        if str(data.get("retcode")) != "0":
+            raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
+        payload = data.get("data") or {}
+        return payload if isinstance(payload, dict) else {}
+
+    async def activity_sign_app(
+        self,
+        client: httpx.AsyncClient,
+        act_id: str,
+        signgame: str,
+        cookie: str,
+    ) -> tuple[bool, str]:
+        response = await client.post(
+            f"{LUNA_BASE}/{signgame}/sign",
+            params={"act_id": act_id, "lang": "zh-cn"},
+            headers=self._app_headers(signgame, cookie),
+            json={},
+        )
+        data = response.json()
+        logger.info(
+            "活动签到 sign(App) 响应：%s",
+            json.dumps(data, ensure_ascii=False)[:400],
+        )
+        code = data.get("retcode")
+        message = str(data.get("message") or "签到失败")
+        if str(code) == "0":
+            return True, "签到成功"
+        if str(code) in {"-5003", "1008"} or "已签" in message or "重复" in message:
+            return True, "今天已经签过了"
+        return False, f"{message}({code})"
+
     async def activity_info(
         self,
         client: httpx.AsyncClient,
