@@ -29,53 +29,6 @@
         "description": "执行分钟",
         "type": "int",
         "default": 10
-      },
-      "activity_cookies": {
-        "description": "活动签到 Cookie（按 QQ 号）",
-        "type": "list",
-        "hint": "每项填 QQ号 + 米游社网页 Cookie（需含 ltoken、ltuid）；不填则跳过活动签到",
-        "default": [],
-        "items": {
-          "qq": {
-            "description": "QQ号",
-            "type": "string",
-            "default": ""
-          },
-          "cookie": {
-            "description": "网页 Cookie",
-            "type": "string",
-            "default": ""
-          }
-        }
-      },
-      "activities": {
-        "description": "活动签到列表",
-        "type": "list",
-        "hint": "每项填活动名、act_id、signgame；换成新活动时在这里改",
-        "default": [
-          {
-            "name": "星布谷地公测签到",
-            "act_id": "e202611241658231",
-            "signgame": "hyg"
-          }
-        ],
-        "items": {
-          "name": {
-            "description": "活动名",
-            "type": "string",
-            "default": ""
-          },
-          "act_id": {
-            "description": "act_id",
-            "type": "string",
-            "default": ""
-          },
-          "signgame": {
-            "description": "signgame（星布谷地填 hyg）",
-            "type": "string",
-            "default": "hyg"
-          }
-        }
       }
     }
   },
