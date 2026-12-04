@@ -215,7 +215,13 @@ class Miyoushe:
             )
         return ltoken, ltuid
 
-    def _luna_headers(self, signgame: str, ltoken: str, ltuid: str) -> dict[str, str]:
+    def _luna_headers(
+        self,
+        signgame: str,
+        ltoken: str,
+        ltuid: str,
+        query: str = "",
+    ) -> dict[str, str]:
         return {
             "User-Agent": MIYOUSHE_UA,
             "x-rpc-signgame": signgame,
@@ -223,7 +229,8 @@ class Miyoushe:
             "x-rpc-client_type": "5",
             "x-rpc-ltoken": ltoken,
             "Cookie": f"ltuid={ltuid};ltoken={ltoken}",
-            "DS": ds_x4(),
+            # DS 的 q 必须覆盖实际查询串，否则服务端判定签名无效。
+            "DS": ds_x4(query=query),
         }
 
     def _app_headers(self, signgame: str, cookie: str) -> dict[str, str]:
@@ -295,10 +302,10 @@ class Miyoushe:
         ltoken: str,
         ltuid: str,
     ) -> dict[str, Any]:
+        query = f"act_id={act_id}&lang=zh-cn"
         response = await client.get(
-            f"{LUNA_BASE}/{signgame}/info",
-            params={"act_id": act_id, "lang": "zh-cn"},
-            headers=self._luna_headers(signgame, ltoken, ltuid),
+            f"{LUNA_BASE}/{signgame}/info?{query}",
+            headers=self._luna_headers(signgame, ltoken, ltuid, query),
         )
         data = response.json()
         logger.info("活动签到 info 响应：%s", json.dumps(data, ensure_ascii=False)[:400])
@@ -315,10 +322,10 @@ class Miyoushe:
         ltoken: str,
         ltuid: str,
     ) -> tuple[bool, str]:
+        query = f"act_id={act_id}&lang=zh-cn"
         response = await client.post(
-            f"{LUNA_BASE}/{signgame}/sign",
-            params={"act_id": act_id, "lang": "zh-cn"},
-            headers=self._luna_headers(signgame, ltoken, ltuid),
+            f"{LUNA_BASE}/{signgame}/sign?{query}",
+            headers=self._luna_headers(signgame, ltoken, ltuid, query),
             json={},
         )
         data = response.json()
