@@ -698,7 +698,8 @@ class PlanetBot(Star):
             return "💰格连市场还是空的，发 /pl 市场登记 开始登记吧~"
         lines = ["💰格连市场💰"]
         for keyword in sorted(items):
-            lines.append(f"· {keyword}（{len(items[keyword])} 个）")
+            codes = "".join(f"【{code}】" for code in items[keyword])
+            lines.append(f"· {keyword}{codes}")
         return "\n".join(lines)
 
     async def _market_remove(self, event: AstrMessageEvent, argument: str) -> str:
