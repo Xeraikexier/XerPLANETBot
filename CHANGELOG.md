@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.34 - 2026-12-04
+
+### Fixed
+
+- 活动接口路径改回 `event/luna/{info,sign}`（不带游戏段），游戏类型放 `x-rpc-signgame` 头里——与 miyoqian 对原神的用法一致。
+
 ## Xver 1.1.33 - 2026-12-04
 
 ### Changed

@@ -1,4 +1,4 @@
-"""米游社接口：扫码登录、社区签到、星布谷地官方版区与官网资讯。"""
+﻿"""米游社接口：扫码登录、社区签到、星布谷地官方版区与官网资讯。"""
 
 from __future__ import annotations
 
@@ -356,7 +356,7 @@ class Miyoushe:
         """App 端方式：直接用 stoken Cookie 调活动接口。"""
 
         response = await client.get(
-            f"{LUNA_BASE}/{signgame}/info",
+            f"{LUNA_BASE}/info",
             params={"act_id": act_id, "lang": "zh-cn"},
             headers=self._app_headers(signgame, cookie),
         )
@@ -378,7 +378,7 @@ class Miyoushe:
         cookie: str,
     ) -> tuple[bool, str]:
         response = await client.post(
-            f"{LUNA_BASE}/{signgame}/sign",
+            f"{LUNA_BASE}/sign",
             params={"act_id": act_id, "lang": "zh-cn"},
             headers=self._app_headers(signgame, cookie),
             json={},
@@ -414,7 +414,7 @@ class Miyoushe:
         if region:
             query += f"&region={region}"
         response = await client.get(
-            f"{LUNA_BASE}/{signgame}/info?{query}",
+            f"{LUNA_BASE}/info?{query}",
             headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token, raw_cookie),
         )
         data = response.json()
@@ -443,7 +443,7 @@ class Miyoushe:
         if region:
             body["region"] = region
         response = await client.post(
-            f"{LUNA_BASE}/{signgame}/sign?{query}",
+            f"{LUNA_BASE}/sign?{query}",
             headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token, raw_cookie),
             json=body,
         )
@@ -642,4 +642,5 @@ class Miyoushe:
                 },
             )
         return items
+
 
