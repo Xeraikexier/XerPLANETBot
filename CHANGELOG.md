@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.3.1 - 2026-12-04
+
+### Fixed
+
+- `/pl 活动绑定` 报 `Miyoushe has no attribute cookie_value`：补回静态方法 `cookie_value`。
+
 ## Xver 1.3.0 - 2026-12-04
 
 ### Added

@@ -160,6 +160,10 @@ class Miyoushe:
     # ------------------------------------------------------------ 社区签到
 
     @staticmethod
+    def cookie_value(cookie: str, *names: str) -> str:
+        return _cookie_value(cookie, *names)
+
+    @staticmethod
     def build_cookie(stuid: str, stoken: str, mid: str) -> str:
         return f"stuid={stuid};stoken={stoken};mid={mid}"
 
