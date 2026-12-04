@@ -20,7 +20,9 @@ PASSPORT_API = "https://passport-api.mihoyo.com"
 QR_CREATE_URL = f"{PASSPORT_API}/account/ma-cn-passport/app/createQRLogin"
 QR_QUERY_URL = f"{PASSPORT_API}/account/ma-cn-passport/app/queryQRLoginStatus"
 SIGN_IN_URL = f"{BBS_API}/apihub/app/api/signIn"
-LTOKEN_URL = f"{PASSPORT_API}/account/auth/api/getLTokenBySToken"
+LTOKEN_URL = "https://api-takumi.mihoyo.com/auth/api/getLTokenBySToken"
+WEB_SALT = "G1ktdwFL4IyGkHuuWSmz0wUe9Db9scyK"
+APP_VERSION = "2.109.0"
 LUNA_BASE = "https://api-takumi.mihoyo.com/event/luna"
 
 CHINA_TZ = timezone(timedelta(hours=8))
@@ -169,16 +171,21 @@ class Miyoushe:
         """用 stoken 换取活动接口需要的 ltoken/ltuid。"""
 
         headers = {
-            "User-Agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) miHoYoBBS/{BBS_VERSION}",
-            "x-rpc-app_version": BBS_VERSION,
+            "Accept": "application/json, text/plain, */*",
+            "User-Agent": (
+                "Mozilla/5.0 (Linux; Android 12; Unspecified Device) "
+                f"AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
+                f"Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/{APP_VERSION}"
+            ),
+            "x-rpc-app_version": APP_VERSION,
             "x-rpc-client_type": "5",
+            "Origin": "https://webstatic.mihoyo.com",
+            "Referer": "https://webstatic.mihoyo.com/",
+            "Accept-Language": "zh-CN,en-US;q=0.8",
             "X-Requested-With": "com.mihoyo.hyperion",
-            "Referer": "https://webstatic.mihoyo.com",
+            "Connection": "keep-alive",
             "x-rpc-device_id": self.device_id,
-            "x-rpc-device_fp": "",
-            "x-rpc-aigis": "",
-            "Cookie": f"mid={mid};stoken={stoken}",
-            "DS": ds_x4(query=f"stoken={stoken}"),
+            "Cookie": f"stoken={stoken}; mid={mid}",
         }
         # DS 里的 q 必须和实际查询串完全一致，手动拼一次避免二次编码。
         query = "stoken=" + quote(stoken, safe="")
@@ -223,14 +230,26 @@ class Miyoushe:
         query: str = "",
     ) -> dict[str, str]:
         return {
-            "User-Agent": MIYOUSHE_UA,
-            "x-rpc-signgame": signgame,
-            "x-rpc-app_id": PASSPORT_APP_ID,
+            "Accept": "application/json, text/plain, */*",
+            "User-Agent": (
+                "Mozilla/5.0 (Linux; Android 12; Unspecified Device) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
+                f"Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/{APP_VERSION}"
+            ),
+            "x-rpc-app_version": APP_VERSION,
             "x-rpc-client_type": "5",
+            "Origin": "https://act.mihoyo.com",
+            "Referer": "https://act.mihoyo.com/",
+            "Accept-Language": "zh-CN,en-US;q=0.8",
+            "X-Requested-With": "com.mihoyo.hyperion",
+            "Connection": "keep-alive",
+            "x-rpc-device_id": self.device_id,
+            "x-rpc-channel": "miyousheluodi",
+            "x-rpc-signgame": signgame,
             "x-rpc-ltoken": ltoken,
             "Cookie": f"ltuid={ltuid};ltoken={ltoken}",
-            # DS 的 q 必须覆盖实际查询串，否则服务端判定签名无效。
-            "DS": ds_x4(query=query),
+            # 新版网页端 salt，DS v1 只签 salt/t/r。
+            "DS": ds_v1(WEB_SALT),
         }
 
     def _app_headers(self, signgame: str, cookie: str) -> dict[str, str]:

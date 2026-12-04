@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.30 - 2026-12-04
+
+### Changed
+
+- 对齐 miyoqian 的签到实现：换票改用 `api-takumi.mihoyo.com/auth/api/getLTokenBySToken`（不签 DS）；活动接口改用新版网页 salt `G1ktdwFL4IyGkHuuWSmz0wUe9Db9scyK` 的 DS v1，并补 `x-rpc-channel: miyousheluodi`、`Origin/Referer: act.mihoyo.com`、`app_version 2.109.0`。
+
 ## Xver 1.1.29 - 2026-12-04
 
 ### Added
