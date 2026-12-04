@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.25 - 2026-12-04
+
+### Fixed
+
+- 换票仍 1002：补 `x-rpc-device_fp`、`x-rpc-aigis` 头，POST 重试不再因非 JSON 报错；换票失败时兜底用 stoken 直连活动接口再试一次。
+
 ## Xver 1.1.24 - 2026-12-04
 
 ### Fixed

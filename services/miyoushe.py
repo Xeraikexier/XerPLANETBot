@@ -175,6 +175,8 @@ class Miyoushe:
             "X-Requested-With": "com.mihoyo.hyperion",
             "Referer": "https://webstatic.mihoyo.com",
             "x-rpc-device_id": self.device_id,
+            "x-rpc-device_fp": "",
+            "x-rpc-aigis": "",
             "Cookie": f"mid={mid};stoken={stoken}",
             "DS": ds_x4(query=f"stoken={stoken}"),
         }
@@ -192,7 +194,10 @@ class Miyoushe:
                     headers={**headers, "Content-Type": "application/json"},
                     json={"stoken": stoken},
                 )
-                retry_data = retry.json()
+                try:
+                    retry_data = retry.json()
+                except ValueError:
+                    retry_data = {}
                 logger.info(
                     "换票响应(POST)：%s",
                     json.dumps(retry_data, ensure_ascii=False)[:300],

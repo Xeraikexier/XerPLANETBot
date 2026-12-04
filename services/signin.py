@@ -84,12 +84,18 @@ class SigninService:
         now = datetime.now(CHINA_TZ).timestamp()
         if cached_ltoken and cached_uid and now - cached_at < 86400:
             return cached_ltoken, cached_uid
-        ltoken, ltuid = await self.api.get_ltoken(
-            client,
-            str(row.get("stoken") or ""),
-            str(row.get("mid") or ""),
-            str(row.get("stuid") or ""),
-        )
+        try:
+            ltoken, ltuid = await self.api.get_ltoken(
+                client,
+                str(row.get("stoken") or ""),
+                str(row.get("mid") or ""),
+                str(row.get("stuid") or ""),
+            )
+        except Exception as exc:
+            # 换票失败时兜底：直接用 stoken 当 ltoken 试一次活动接口。
+            logger.warning("换票失败，改用 stoken 直连活动接口：%s", exc)
+            ltoken = str(row.get("stoken") or "")
+            ltuid = str(row.get("stuid") or "")
         row["ltoken"] = ltoken
         row["ltuid"] = ltuid
         row["ltoken_at"] = now
