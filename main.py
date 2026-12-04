@@ -18,6 +18,7 @@ from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import At, Image, Plain
 from astrbot.api.star import Context, Star, register
 
+from .services.activity import ActivityService
 from .services.lottery import LotteryService
 from .services.miyoushe import Miyoushe
 from .services.neighbors import NeighborService
@@ -54,8 +55,10 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 删除账号 <序号>　解除对应账号绑定
 
 签到
-/pl 签到　立即给自己绑定的账号签到
+/pl 签到　立即给自己绑定的账号签到（含活动签到）
 /pl 自动签到 on|off|status　开启/关闭/查看每日签到（管理员）
+/pl 活动绑定 <Cookie>　绑定米游社网页 Cookie，用于活动签到
+/pl 退出活动绑定　清除活动签到 Cookie
 
 友邻
 /pl 友邻　查看友邻名单与今日推荐
@@ -93,6 +96,7 @@ class PlanetBot(Star):
         self.signin = SigninService(self, self.api)
         self.neighbors = NeighborService(self)
         self.lottery = LotteryService(self)
+        self.activity = ActivityService(self, self.api)
         self._loop_task: asyncio.Task[None] | None = None
         self._instance_id = f"{id(self)}-{int(time.time())}"
         self._generation = f"{self._instance_id}-{time.time_ns()}"
@@ -234,6 +238,14 @@ class PlanetBot(Star):
 
         if action in {"删除账号", "解绑", "删除"}:
             yield event.plain_result(await self._remove(event, argument))
+            return
+
+        if action in {"活动绑定", "绑定活动", "绑定ck"}:
+            yield event.plain_result(await self._bind_activity(event, argument))
+            return
+
+        if action in {"退出活动绑定", "解绑活动"}:
+            yield event.plain_result(await self._unbind_activity(event))
             return
 
         if action in {"抽奖报名", "报名", "参加抽奖"}:
@@ -522,6 +534,38 @@ class PlanetBot(Star):
         head = "🪐 抽奖播报：开启中" if state.get("on") else "🪐 抽奖播报：已关闭"
         return head + "\n\n" + self.lottery.format_status(state.get("entries") or [])
 
+    # ------------------------------------------------------------ 活动签到
+
+    async def _bind_activity(self, event: AstrMessageEvent, argument: str) -> str:
+        cookie = argument.strip()
+        if not cookie:
+            return "用法：/pl 活动绑定 <米游社网页 Cookie>（含 ltuid_v2、cookie_token_v2）"
+        if len(cookie) < 30:
+            return "Cookie 看起来不完整，请把整行复制过来。"
+        ltuid = Miyoushe.cookie_value(
+            cookie,
+            "ltuid_v2",
+            "ltuid",
+            "account_id_v2",
+            "account_id",
+        )
+        if not ltuid:
+            return "Cookie 里没找到 ltuid/account_id，请重新复制。"
+        await self.activity.set_cookie(str(event.get_sender_id()), cookie)
+        try:
+            bot_api = getattr(getattr(event, "bot", None), "api", None)
+            message_id = getattr(getattr(event, "message_obj", None), "message_id", None)
+            if bot_api is not None and message_id:
+                await bot_api.call_action("delete_msg", message_id=message_id)
+        except Exception:
+            logger.debug("撤回活动绑定消息失败", exc_info=True)
+        return "✅ 已记录活动签到 Cookie。如消息还在群里，请手动撤回。"
+
+    async def _unbind_activity(self, event: AstrMessageEvent) -> str:
+        if await self.activity.clear_cookie(str(event.get_sender_id())):
+            return "✅ 已清除活动签到 Cookie。"
+        return "你还没绑定活动签到 Cookie 呢。"
+
     # ------------------------------------------------------------ 签到
 
     async def _auto_sign(self, event: AstrMessageEvent, argument: str) -> str:
@@ -563,7 +607,9 @@ class PlanetBot(Star):
         if not rows:
             return "还没有绑定账号，先发 /pl 扫码绑定。"
 
-        lines = ["📝 米游社签到结果"]
+        lines = ["📝 米游社签到结果", "社区签到："]
+        activity_lines: list[str] = []
+        error_lines: list[str] = []
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
             for index, row in enumerate(rows, start=1):
                 cookie = Miyoushe.build_cookie(
@@ -578,6 +624,23 @@ class PlanetBot(Star):
                     logger.warning("手动签到请求失败", exc_info=True)
                 mark = "✅" if success else "❌"
                 lines.append(f"{index}. {mark} {message}")
+
+                activity = await self.activity.sign_user(client, str(qq), [row])
+                for name, value in activity["activities"].items():
+                    ok = value == "ok"
+                    skip = value == "skip"
+                    symbol = "✅" if ok else ("⏭️" if skip else "❌")
+                    text = (
+                        "签到成功"
+                        if ok
+                        else ("今天已经签过了" if skip else value.removeprefix("fail:"))
+                    )
+                    activity_lines.append(f"{index}. {name} {symbol} {text}")
+                error_lines.extend(activity["errors"])
+        if activity_lines:
+            lines.extend(["", "活动签到：", *activity_lines])
+        if error_lines:
+            lines.extend(["", "异常：" + "；".join(error_lines[:4])])
         return "\n".join(lines)
 
     async def _status_text(self) -> str:

@@ -58,8 +58,14 @@ class SigninService:
         total_accounts = sum(len(rows) for rows in users.values())
         ok = 0
         failed = 0
+        activity_stats: dict[str, dict[str, int]] = {}
+        activity_errors: list[str] = []
+        activity_service = getattr(self.plugin, "activity", None)
+        if activity_service is not None:
+            for item in activity_service.activities():
+                activity_stats[item["name"]] = {"ok": 0, "skip": 0, "fail": 0}
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-            for rows in users.values():
+            for qq, rows in users.items():
                 for row in rows:
                     cookie = Miyoushe.build_cookie(
                         str(row.get("stuid") or ""),
@@ -76,15 +82,35 @@ class SigninService:
                     else:
                         failed += 1
                         logger.warning("米游社签到失败：%s", message)
+                    if activity_service is not None and activity_stats:
+                        result = await activity_service.sign_user(client, str(qq), [row])
+                        for name, value in result["activities"].items():
+                            bucket = activity_stats.setdefault(
+                                name,
+                                {"ok": 0, "skip": 0, "fail": 0},
+                            )
+                            if value == "ok":
+                                bucket["ok"] += 1
+                            elif value == "skip":
+                                bucket["skip"] += 1
+                            else:
+                                bucket["fail"] += 1
+                        activity_errors.extend(result["errors"])
                     await asyncio.sleep(random.uniform(5, 15))
 
-        summary = (
-            "米游社自动签到已执行\n"
-            f"用户数：{total_users}\n"
-            f"账号数：{total_accounts}\n"
-            f"成功数：{ok}\n"
-            f"失败数：{failed}"
-        )
+        summary_lines = [
+            "米游社自动签到已执行",
+            f"用户数：{total_users}",
+            f"账号数：{total_accounts}",
+            f"社区签到：成功 {ok} / 失败 {failed}",
+        ]
+        for name, stats in activity_stats.items():
+            summary_lines.append(
+                f"活动「{name}」：成功 {stats['ok']} / 已签 {stats['skip']} / 失败 {stats['fail']}",
+            )
+        if activity_errors:
+            summary_lines.append("异常：" + "；".join(activity_errors[:5]))
+        summary = "\n".join(summary_lines)
         if notify:
             for umo in await self.groups():
                 try:

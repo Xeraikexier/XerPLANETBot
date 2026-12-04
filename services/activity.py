@@ -1,0 +1,151 @@
+"""星布谷地米游社活动签到（luna 接口）。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+from astrbot.api import logger
+
+from .miyoushe import GAME_BIZ, Miyoushe, MiyousheError
+
+KV_COOKIES = "activity_cookies"
+DEFAULT_ACT_ID = "e202611241658231"
+
+
+class ActivityService:
+    def __init__(self, plugin: Any, api: Miyoushe) -> None:
+        self.plugin = plugin
+        self.api = api
+
+    # ------------------------------------------------------------ 配置
+
+    def activities(self) -> list[dict[str, str]]:
+        value = self.plugin.config.get("signin")
+        rows = (value or {}).get("activities") if isinstance(value, dict) else []
+        result: list[dict[str, str]] = []
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            act_id = str(row.get("act_id") or "").strip()
+            if not act_id:
+                continue
+            result.append(
+                {
+                    "name": str(row.get("name") or act_id).strip(),
+                    "act_id": act_id,
+                    "signgame": str(row.get("signgame") or "hyg").strip(),
+                    "game_biz": str(row.get("game_biz") or GAME_BIZ).strip(),
+                },
+            )
+        return result
+
+    # ------------------------------------------------------------ Cookie
+
+    async def cookies(self) -> dict[str, str]:
+        value = await self.plugin.get_kv_data(KV_COOKIES, {})
+        return value if isinstance(value, dict) else {}
+
+    async def cookie_of(self, qq: str) -> str:
+        return str((await self.cookies()).get(str(qq)) or "")
+
+    async def set_cookie(self, qq: str, cookie: str) -> None:
+        data = await self.cookies()
+        data[str(qq)] = cookie
+        await self.plugin.put_kv_data(KV_COOKIES, data)
+
+    async def clear_cookie(self, qq: str) -> bool:
+        data = await self.cookies()
+        if str(qq) not in data:
+            return False
+        data.pop(str(qq), None)
+        await self.plugin.put_kv_data(KV_COOKIES, data)
+        return True
+
+    # ------------------------------------------------------------ 单个账号
+
+    async def sign_account(
+        self,
+        client: httpx.AsyncClient,
+        row: dict[str, Any],
+        web_cookie: str,
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = {"activities": {}, "errors": []}
+        activities = self.activities()
+        if not activities:
+            return result
+
+        cookie = web_cookie.strip()
+        if not cookie:
+            cookie = await self.api.stoken_cookie(
+                client,
+                str(row.get("stuid") or ""),
+                str(row.get("stoken") or ""),
+                str(row.get("mid") or ""),
+            )
+        uid = str(row.get("game_uid") or "")
+        region = str(row.get("region") or "")
+        for activity in activities:
+            name = activity["name"]
+            try:
+                if not uid or not region:
+                    roles = await self.api.game_roles(
+                        client,
+                        cookie,
+                        activity.get("game_biz") or GAME_BIZ,
+                    )
+                    if not roles:
+                        result["activities"][name] = "fail:没有查到星布谷地角色"
+                        result["errors"].append(f"{name}：没有查到星布谷地角色")
+                        continue
+                    uid = str(roles[0].get("game_uid") or "")
+                    region = str(roles[0].get("region") or "")
+                    row["game_uid"] = uid
+                    row["region"] = region
+                info = await self.api.luna_info(
+                    client,
+                    activity["act_id"],
+                    activity["signgame"],
+                    cookie,
+                    uid,
+                    region,
+                )
+                if bool(info.get("is_sign") or info.get("isSign")):
+                    result["activities"][name] = "skip"
+                    continue
+                ok, message = await self.api.luna_sign(
+                    client,
+                    activity["act_id"],
+                    activity["signgame"],
+                    cookie,
+                    uid,
+                    region,
+                )
+                result["activities"][name] = "ok" if ok else f"fail:{message}"
+                if not ok:
+                    result["errors"].append(f"{name}：{message}")
+            except MiyousheError as exc:
+                text = str(exc)
+                if "-100" in text or "登录" in text:
+                    text = "凭证无效，需要绑定米游社网页 Cookie"
+                result["activities"][name] = f"fail:{text}"
+                result["errors"].append(f"{name}：{text}")
+            except Exception as exc:
+                logger.warning("活动签到异常：%s", name, exc_info=True)
+                result["activities"][name] = f"fail:{exc}"
+                result["errors"].append(f"{name}：{exc}")
+        return result
+
+    async def sign_user(
+        self,
+        client: httpx.AsyncClient,
+        qq: str,
+        rows: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        cookie = await self.cookie_of(qq)
+        merged: dict[str, Any] = {"activities": {}, "errors": []}
+        for row in rows:
+            result = await self.sign_account(client, row, cookie)
+            merged["activities"].update(result["activities"])
+            merged["errors"].extend(result["errors"])
+        return merged

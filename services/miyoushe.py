@@ -32,6 +32,9 @@ PASSPORT_APP_UA = f"Mozilla/5.0 miHoYoBBS/{PASSPORT_APP_VERSION} Capture/2.2.0"
 BBS_VERSION = "2.106.2"
 PASSPORT_X4_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
 BBS_SALT = "idMMaGYmVgPzh3wxmWudUXKUPGidO7GM"
+LUNA_BASE = "https://api-takumi.mihoyo.com/event/luna"
+LUNA_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
+LUNA_APP_VERSION = "2.118.1"
 BBS_X6_SALT = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"
 
 MIYOUSHE_UA = (
@@ -159,6 +162,160 @@ class Miyoushe:
     @staticmethod
     def build_cookie(stuid: str, stoken: str, mid: str) -> str:
         return f"stuid={stuid};stoken={stoken};mid={mid}"
+
+    # ------------------------------------------------------------ 活动签到（luna）
+
+    def _luna_headers(
+        self,
+        signgame: str,
+        cookie: str,
+        query: str,
+        body: str,
+    ) -> dict[str, str]:
+        return {
+            "User-Agent": f"Mozilla/5.0 miHoYoBBS/{LUNA_APP_VERSION}",
+            "x-rpc-app_version": LUNA_APP_VERSION,
+            "x-rpc-client_type": "2",
+            "x-rpc-channel": "mihoyo",
+            "x-rpc-signgame": signgame,
+            "x-rpc-device_id": self.device_id,
+            "Origin": "https://act.mihoyo.com",
+            "Referer": "https://act.mihoyo.com/",
+            "Cookie": cookie,
+            "DS": ds_v2(LUNA_SALT, body=body, query=query),
+        }
+
+    async def luna_home(
+        self,
+        client: httpx.AsyncClient,
+        act_id: str,
+        signgame: str,
+        cookie: str,
+    ) -> dict[str, Any]:
+        query = f"lang=zh-cn&act_id={act_id}"
+        response = await client.get(
+            f"{LUNA_BASE}/home?{query}",
+            headers=self._luna_headers(signgame, cookie, query, ""),
+        )
+        data = response.json()
+        logger.info("活动 home 响应：%s", json.dumps(data, ensure_ascii=False)[:300])
+        if str(data.get("retcode")) != "0":
+            raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
+        payload = data.get("data") or {}
+        return payload if isinstance(payload, dict) else {}
+
+    async def luna_info(
+        self,
+        client: httpx.AsyncClient,
+        act_id: str,
+        signgame: str,
+        cookie: str,
+        uid: str,
+        region: str,
+    ) -> dict[str, Any]:
+        query = f"lang=zh-cn&act_id={act_id}&region={region}&uid={uid}"
+        response = await client.get(
+            f"{LUNA_BASE}/info?{query}",
+            headers=self._luna_headers(signgame, cookie, query, ""),
+        )
+        data = response.json()
+        logger.info("活动 info 响应：%s", json.dumps(data, ensure_ascii=False)[:400])
+        if str(data.get("retcode")) != "0":
+            raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
+        payload = data.get("data") or {}
+        return payload if isinstance(payload, dict) else {}
+
+    async def luna_sign(
+        self,
+        client: httpx.AsyncClient,
+        act_id: str,
+        signgame: str,
+        cookie: str,
+        uid: str,
+        region: str,
+    ) -> tuple[bool, str]:
+        query = ""
+        body = json.dumps(
+            {"act_id": act_id, "region": region, "uid": uid, "lang": "zh-cn"},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        response = await client.post(
+            f"{LUNA_BASE}/sign",
+            content=body,
+            headers={
+                **self._luna_headers(signgame, cookie, query, body),
+                "Content-Type": "application/json; charset=UTF-8",
+            },
+        )
+        data = response.json()
+        logger.info("活动 sign 响应：%s", json.dumps(data, ensure_ascii=False)[:400])
+        code = str(data.get("retcode"))
+        message = str(data.get("message") or "签到失败")
+        if code == "0":
+            return True, "签到成功"
+        if code in {"-5003", "1008"} or "已签" in message or "重复" in message:
+            return True, "今天已经签过了"
+        return False, f"{message}({code})"
+
+    async def game_roles(
+        self,
+        client: httpx.AsyncClient,
+        cookie: str,
+        game_biz: str = GAME_BIZ,
+    ) -> list[dict[str, Any]]:
+        response = await client.get(
+            f"{LUNA_BASE.replace('/event/luna', '')}/binding/api/getUserGameRolesByCookie",
+            params={"game_biz": game_biz},
+            headers={
+                "User-Agent": f"Mozilla/5.0 miHoYoBBS/{LUNA_APP_VERSION}",
+                "x-rpc-app_version": LUNA_APP_VERSION,
+                "x-rpc-client_type": "2",
+                "x-rpc-device_id": self.device_id,
+                "Cookie": cookie,
+            },
+        )
+        data = response.json()
+        logger.info(
+            "活动角色查询：%s",
+            json.dumps(data, ensure_ascii=False)[:300],
+        )
+        if str(data.get("retcode")) != "0":
+            raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
+        rows = (data.get("data") or {}).get("list") or []
+        return [row for row in rows if isinstance(row, dict)]
+
+    async def stoken_cookie(
+        self,
+        client: httpx.AsyncClient,
+        stuid: str,
+        stoken: str,
+        mid: str,
+    ) -> str:
+        """把扫码得到的 stoken 拼成 luna 能试的 Cookie（可能不完整）。"""
+
+        cookie = f"stuid={stuid};stoken={stoken};mid={mid};ltuid={stuid}"
+        try:
+            response = await client.get(
+                f"{PASSPORT_API}/account/auth/api/getCookieAccountInfoBySToken",
+                params={"stoken": stoken},
+                headers={
+                    "User-Agent": f"Mozilla/5.0 miHoYoBBS/{LUNA_APP_VERSION}",
+                    "x-rpc-app_version": LUNA_APP_VERSION,
+                    "x-rpc-client_type": "2",
+                    "x-rpc-device_id": self.device_id,
+                    "Cookie": f"stoken={stoken};mid={mid}",
+                    "DS": ds_x4(query=f"stoken={stoken}"),
+                },
+            )
+            data = response.json()
+            payload = data.get("data") or {}
+            token = payload.get("cookie_token") or payload.get("cookie_token_v2")
+            if token:
+                cookie += f";cookie_token={token}"
+        except Exception:
+            logger.debug("补充 cookie_token 失败", exc_info=True)
+        return cookie
 
     def _bbs_headers(self, cookie: str, body: str = "") -> dict[str, str]:
         return {

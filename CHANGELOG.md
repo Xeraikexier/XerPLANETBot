@@ -1,5 +1,14 @@
 # Changelog
 
+## Xver 1.3.0 - 2026-12-04
+
+### Added
+
+- 新增 `services/activity.py`：星布谷地米游社活动签到，走 `event/luna/{home,info,sign}` + `x-rpc-signgame: hyg`。
+- 签名按 DS v2（salt `xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs`，含 q、b），请求头对齐 App（client_type 2、app_version 2.118.1、x-rpc-channel mihoyo）。
+- 优先用扫码 `stoken` 拼 Cookie 试签到；不通时用 `/pl 活动绑定 <Cookie>` 存网页 Cookie（`ltuid_v2`/`cookie_token_v2`）。
+- 每日签到与 `/pl 签到` 分开统计「社区签到」和「活动签到」，活动异常以文本列出。
+
 ## Xver 1.2.0 - 2026-12-04
 
 ### Added
