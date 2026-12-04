@@ -306,6 +306,7 @@ class Miyoushe:
         ltuid: str,
         query: str = "",
         cookie_token: str = "",
+        raw_cookie: str = "",
     ) -> dict[str, str]:
         return {
             "Accept": "application/json, text/plain, */*",
@@ -325,7 +326,8 @@ class Miyoushe:
             "x-rpc-channel": "miyousheluodi",
             "x-rpc-signgame": signgame,
             "x-rpc-ltoken": ltoken,
-            "Cookie": (
+            "Cookie": raw_cookie
+            or (
                 f"ltuid={ltuid};ltoken={ltoken}"
                 + (f";cookie_token={cookie_token}" if cookie_token else "")
             ),
@@ -404,6 +406,7 @@ class Miyoushe:
         uid: str = "",
         region: str = "",
         cookie_token: str = "",
+        raw_cookie: str = "",
     ) -> dict[str, Any]:
         query = f"act_id={act_id}&lang=zh-cn"
         if uid:
@@ -412,7 +415,7 @@ class Miyoushe:
             query += f"&region={region}"
         response = await client.get(
             f"{LUNA_BASE}/{signgame}/info?{query}",
-            headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token),
+            headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token, raw_cookie),
         )
         data = response.json()
         logger.info("活动签到 info 响应：%s", json.dumps(data, ensure_ascii=False)[:400])
@@ -431,6 +434,7 @@ class Miyoushe:
         uid: str = "",
         region: str = "",
         cookie_token: str = "",
+        raw_cookie: str = "",
     ) -> tuple[bool, str]:
         query = f"act_id={act_id}&lang=zh-cn"
         body: dict[str, str] = {"act_id": act_id}
@@ -440,7 +444,7 @@ class Miyoushe:
             body["region"] = region
         response = await client.post(
             f"{LUNA_BASE}/{signgame}/sign?{query}",
-            headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token),
+            headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token, raw_cookie),
             json=body,
         )
         data = response.json()
@@ -638,3 +642,4 @@ class Miyoushe:
                 },
             )
         return items
+

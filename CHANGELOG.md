@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.33 - 2026-12-04
+
+### Changed
+
+- 活动请求改用用户粘贴的整段网页 Cookie（不再只拼 `ltuid/ltoken/cookie_token`），尽量贴近浏览器行为。
+
 ## Xver 1.1.32 - 2026-12-04
 
 ### Fixed

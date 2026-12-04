@@ -209,6 +209,7 @@ class SigninService:
                     game_uid,
                     region,
                     cookie_token,
+                    web_cookie,
                 )
                 signed = bool(info.get("is_sign") or info.get("isSign"))
                 if signed:
@@ -223,6 +224,7 @@ class SigninService:
                     game_uid,
                     region,
                     cookie_token,
+                    web_cookie,
                 )
                 result["activities"][name] = "ok" if ok else f"fail:{message}"
                 if not ok:
