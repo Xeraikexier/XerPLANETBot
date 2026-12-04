@@ -10,6 +10,7 @@ import re
 import time
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from astrbot.api import logger
@@ -177,13 +178,29 @@ class Miyoushe:
             "Cookie": f"mid={mid};stoken={stoken}",
             "DS": ds_x4(query=f"stoken={stoken}"),
         }
-        response = await client.get(
-            LTOKEN_URL,
-            params={"stoken": stoken},
-            headers=headers,
-        )
+        # DS 里的 q 必须和实际查询串完全一致，手动拼一次避免二次编码。
+        query = "stoken=" + quote(stoken, safe="")
+        headers["DS"] = ds_x4(query=query)
+        response = await client.get(f"{LTOKEN_URL}?{query}", headers=headers)
         data = response.json()
         logger.info("换票响应：%s", json.dumps(data, ensure_ascii=False)[:300])
+        if str(data.get("retcode")) != "0":
+            # 部分账号/版本只接受 POST，用同样的签名体再试一次。
+            try:
+                retry = await client.post(
+                    LTOKEN_URL,
+                    headers={**headers, "Content-Type": "application/json"},
+                    json={"stoken": stoken},
+                )
+                retry_data = retry.json()
+                logger.info(
+                    "换票响应(POST)：%s",
+                    json.dumps(retry_data, ensure_ascii=False)[:300],
+                )
+                if str(retry_data.get("retcode")) == "0":
+                    data = retry_data
+            except Exception:
+                logger.warning("换票 POST 重试失败", exc_info=True)
         payload = data.get("data") or {}
         ltoken = str(payload.get("ltoken") or "")
         ltuid = str(payload.get("uid") or payload.get("ltuid") or stuid or "")
