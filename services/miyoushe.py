@@ -409,28 +409,29 @@ class Miyoushe:
         region: str = "",
         cookie_token: str = "",
         raw_cookie: str = "",
+        app_cookie: str = "",
     ) -> dict[str, Any]:
         query = f"act_id={act_id}&lang=zh-cn"
         if uid:
             query += f"&uid={uid}"
         if region:
             query += f"&region={region}"
-        url = f"{LUNA_BASE}/info?{query}"
+        url = f"{LUNA_BASE}/{signgame}/info?{query}" if signgame else f"{LUNA_BASE}/info?{query}"
         response = await client.get(
             url,
             headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token, raw_cookie),
         )
         data = response.json()
         logger.info("活动签到 info 响应：%s", json.dumps(data, ensure_ascii=False)[:400])
-        if str(data.get("retcode")) == "-100" and signgame:
-            # 有些活动不接受 signgame，去掉再试一次。
+        if str(data.get("retcode")) == "-100" and app_cookie:
+            # 网页票不认时，用 App 头 + stoken Cookie 再试一次（同样的 uid/region）。
             retry = await client.get(
                 url,
-                headers=self._luna_headers("", ltoken, ltuid, query, cookie_token, raw_cookie),
+                headers=self._app_headers(signgame, app_cookie),
             )
             retry_data = retry.json()
             logger.info(
-                "活动签到 info 响应(无 signgame)：%s",
+                "活动签到 info 响应(App)：%s",
                 json.dumps(retry_data, ensure_ascii=False)[:400],
             )
             if str(retry_data.get("retcode")) == "0":
@@ -451,6 +452,7 @@ class Miyoushe:
         region: str = "",
         cookie_token: str = "",
         raw_cookie: str = "",
+        app_cookie: str = "",
     ) -> tuple[bool, str]:
         query = f"act_id={act_id}&lang=zh-cn"
         body: dict[str, str] = {"act_id": act_id}
@@ -458,7 +460,7 @@ class Miyoushe:
             body["uid"] = uid
         if region:
             body["region"] = region
-        url = f"{LUNA_BASE}/sign?{query}"
+        url = f"{LUNA_BASE}/{signgame}/sign?{query}" if signgame else f"{LUNA_BASE}/sign?{query}"
         response = await client.post(
             url,
             headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token, raw_cookie),
@@ -466,15 +468,15 @@ class Miyoushe:
         )
         data = response.json()
         logger.info("活动签到 sign 响应：%s", json.dumps(data, ensure_ascii=False)[:400])
-        if str(data.get("retcode")) == "-100" and signgame:
+        if str(data.get("retcode")) == "-100" and app_cookie:
             retry = await client.post(
                 url,
-                headers=self._luna_headers("", ltoken, ltuid, query, cookie_token, raw_cookie),
+                headers=self._app_headers(signgame, app_cookie),
                 json=body,
             )
             retry_data = retry.json()
             logger.info(
-                "活动签到 sign 响应(无 signgame)：%s",
+                "活动签到 sign 响应(App)：%s",
                 json.dumps(retry_data, ensure_ascii=False)[:400],
             )
             if str(retry_data.get("retcode")) == "0":
@@ -672,5 +674,6 @@ class Miyoushe:
                 },
             )
         return items
+
 
 

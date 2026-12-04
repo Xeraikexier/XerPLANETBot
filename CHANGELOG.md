@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.36 - 2026-12-04
+
+### Fixed
+
+- 活动接口路径恢复 `luna/{signgame}/info`（`luna/hyg/home` 能通说明路径带游戏段），`-100` 时改用 App 头 + `stoken` Cookie 带 uid/region 再试一次。
+
 ## Xver 1.1.35 - 2026-12-04
 
 ### Fixed
