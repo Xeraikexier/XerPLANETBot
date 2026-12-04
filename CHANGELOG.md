@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.3.5 - 2026-12-04
+
+### Changed
+
+- 活动请求的 `x-rpc-device_id` 改用 Cookie 里的 `_MHYUUID`，并带 `x-rpc-device_fp`（取 Cookie 的 `DEVICEFP`），更接近真实设备。
+
 ## Xver 1.3.4 - 2026-12-04
 
 ### Changed
