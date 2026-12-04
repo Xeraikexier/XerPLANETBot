@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.1.35 - 2026-12-04
+
+### Fixed
+
+- 活动接口 `-100` 时自动去掉 `x-rpc-signgame` / `x-rpc-channel` 再重试一次，兼容不接受这两个头的新活动。
+
 ## Xver 1.1.34 - 2026-12-04
 
 ### Fixed

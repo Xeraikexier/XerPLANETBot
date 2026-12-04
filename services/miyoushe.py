@@ -1,4 +1,4 @@
-﻿"""米游社接口：扫码登录、社区签到、星布谷地官方版区与官网资讯。"""
+"""米游社接口：扫码登录、社区签到、星布谷地官方版区与官网资讯。"""
 
 from __future__ import annotations
 
@@ -308,7 +308,7 @@ class Miyoushe:
         cookie_token: str = "",
         raw_cookie: str = "",
     ) -> dict[str, str]:
-        return {
+        headers = {
             "Accept": "application/json, text/plain, */*",
             "User-Agent": (
                 "Mozilla/5.0 (Linux; Android 12; Unspecified Device) "
@@ -323,8 +323,6 @@ class Miyoushe:
             "X-Requested-With": "com.mihoyo.hyperion",
             "Connection": "keep-alive",
             "x-rpc-device_id": self.device_id,
-            "x-rpc-channel": "miyousheluodi",
-            "x-rpc-signgame": signgame,
             "x-rpc-ltoken": ltoken,
             "Cookie": raw_cookie
             or (
@@ -334,6 +332,10 @@ class Miyoushe:
             # 新版网页端 salt，DS v1 只签 salt/t/r。
             "DS": ds_v1(WEB_SALT),
         }
+        if signgame:
+            headers["x-rpc-channel"] = "miyousheluodi"
+            headers["x-rpc-signgame"] = signgame
+        return headers
 
     def _app_headers(self, signgame: str, cookie: str) -> dict[str, str]:
         return {
@@ -413,12 +415,26 @@ class Miyoushe:
             query += f"&uid={uid}"
         if region:
             query += f"&region={region}"
+        url = f"{LUNA_BASE}/info?{query}"
         response = await client.get(
-            f"{LUNA_BASE}/info?{query}",
+            url,
             headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token, raw_cookie),
         )
         data = response.json()
         logger.info("活动签到 info 响应：%s", json.dumps(data, ensure_ascii=False)[:400])
+        if str(data.get("retcode")) == "-100" and signgame:
+            # 有些活动不接受 signgame，去掉再试一次。
+            retry = await client.get(
+                url,
+                headers=self._luna_headers("", ltoken, ltuid, query, cookie_token, raw_cookie),
+            )
+            retry_data = retry.json()
+            logger.info(
+                "活动签到 info 响应(无 signgame)：%s",
+                json.dumps(retry_data, ensure_ascii=False)[:400],
+            )
+            if str(retry_data.get("retcode")) == "0":
+                data = retry_data
         if str(data.get("retcode")) != "0":
             raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
         payload = data.get("data") or {}
@@ -442,13 +458,27 @@ class Miyoushe:
             body["uid"] = uid
         if region:
             body["region"] = region
+        url = f"{LUNA_BASE}/sign?{query}"
         response = await client.post(
-            f"{LUNA_BASE}/sign?{query}",
+            url,
             headers=self._luna_headers(signgame, ltoken, ltuid, query, cookie_token, raw_cookie),
             json=body,
         )
         data = response.json()
         logger.info("活动签到 sign 响应：%s", json.dumps(data, ensure_ascii=False)[:400])
+        if str(data.get("retcode")) == "-100" and signgame:
+            retry = await client.post(
+                url,
+                headers=self._luna_headers("", ltoken, ltuid, query, cookie_token, raw_cookie),
+                json=body,
+            )
+            retry_data = retry.json()
+            logger.info(
+                "活动签到 sign 响应(无 signgame)：%s",
+                json.dumps(retry_data, ensure_ascii=False)[:400],
+            )
+            if str(retry_data.get("retcode")) == "0":
+                data = retry_data
         code = data.get("retcode")
         message = str(data.get("message") or "签到失败")
         if str(code) == "0":
