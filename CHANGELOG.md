@@ -1,5 +1,12 @@
 # Changelog
 
+## Xver 1.3.4 - 2026-12-04
+
+### Changed
+
+- 活动接口补齐设备头（`x-rpc-device_name/model`、`x-rpc-csm_source`、`x-rpc-sys_version`）。
+- `info` 用角色 UID 失败时，自动改用米游社账号 UID 再试一次。
+
 ## Xver 1.3.3 - 2026-12-04
 
 ### Changed

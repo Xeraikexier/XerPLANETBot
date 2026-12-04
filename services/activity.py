@@ -125,14 +125,35 @@ class ActivityService:
                     region = str(roles[0].get("region") or "")
                     row["game_uid"] = uid
                     row["region"] = region
-                info = await self.api.luna_info(
-                    client,
-                    activity["act_id"],
-                    activity["signgame"],
+                info = None
+                last_error = None
+                candidates = [uid]
+                account_id = Miyoushe.cookie_value(
                     cookie,
-                    uid,
-                    region,
+                    "ltuid_v2",
+                    "ltuid",
+                    "account_id_v2",
+                    "account_id",
                 )
+                if account_id and account_id != uid:
+                    candidates.append(account_id)
+                for candidate in candidates:
+                    try:
+                        info = await self.api.luna_info(
+                            client,
+                            activity["act_id"],
+                            activity["signgame"],
+                            cookie,
+                            candidate,
+                            region,
+                        )
+                        uid = candidate
+                        break
+                    except MiyousheError as exc:
+                        last_error = exc
+                        continue
+                if info is None:
+                    raise last_error or MiyousheError("活动接口未返回数据")
                 if bool(info.get("is_sign") or info.get("isSign")):
                     result["activities"][name] = "skip"
                     continue
