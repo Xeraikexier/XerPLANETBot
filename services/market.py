@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+import shutil
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from astrbot.api import logger
@@ -145,34 +147,49 @@ class MarketService:
 
     # ------------------------------------------------------------ 每日市场
 
-    async def daily_add(self, qq: str, content: str) -> dict[str, Any] | str:
+    async def daily_set(
+        self,
+        qq: str,
+        name: str,
+        content: str,
+        images: list[str],
+        composed: str,
+    ) -> dict[str, Any] | str:
         bind = await self.bind_of(qq)
         code = str(bind.get("code") or "")
         if not code:
             return "还没绑定星空码，先发 /pl 绑定 <星空码>。"
         data = await self.daily()
         entries = data["entries"]
+        for entry in entries:
+            if str(entry.get("qq")) == str(qq):
+                entry.update(
+                    {
+                        "name": name,
+                        "content": content.strip(),
+                        "images": images,
+                        "composed": composed,
+                        "code": code,
+                    },
+                )
+                await self._save_daily(data)
+                return entry
         entry = {
             "seq": len(entries) + 1,
+            "qq": str(qq),
+            "name": name,
             "content": content.strip(),
             "code": code,
-            "qq": str(qq),
+            "images": images,
+            "composed": composed,
         }
         entries.append(entry)
         await self._save_daily(data)
         return entry
 
-    async def daily_text(self) -> str:
+    async def daily_entries(self) -> list[dict[str, Any]]:
         data = await self.daily()
-        entries = data.get("entries") or []
-        lines = ["💰每日市场💰"]
-        if not entries:
-            lines.append("今天还没有人登记，快来发 /pl 每日市场登记 【内容】吧！")
-            return "\n".join(lines)
-        for entry in entries:
-            lines.append(f"{entry.get('seq')}. 【{entry.get('content')}】")
-            lines.append(f"   {entry.get('code')} 提供")
-        return "\n".join(lines)
+        return [entry for entry in data.get("entries") or [] if isinstance(entry, dict)]
 
     # ------------------------------------------------------------ 通知
 
@@ -197,8 +214,16 @@ class MarketService:
             return
         await self.plugin.put_kv_data(KV_RESET, today)
         data = await self.daily()
+        previous = str(data.get("date") or "")
         data["entries"] = []
         await self._save_daily(data)
+        if previous:
+            folder = Path(getattr(self.plugin, "data_dir", "data")) / "daily_market" / previous
+            if folder.exists():
+                try:
+                    shutil.rmtree(folder)
+                except OSError:
+                    logger.warning("每日市场图片清理失败：%s", folder, exc_info=True)
         message = "💰每日市场💰\n市场已重置，今天也可以开始登记啦！"
         for umo in await self.notify_groups():
             try:

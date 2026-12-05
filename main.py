@@ -18,6 +18,7 @@ from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import At, Image, Plain
 from astrbot.api.star import Context, Star, register
 
+from .services import market_render
 from .services.activity import ActivityService
 from .services.lottery import LotteryService
 from .services.market import CODE_PATTERN, MarketService
@@ -86,8 +87,8 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 市场下架 <关键词>　删除分项（管理员）
 /pl 绑定 <UID 或 星空码>　绑定自己的 9 位 UID 或 8 位星空码
 /pl 解绑 [UID|星空码]　解绑（留空则全部解绑）
-/pl 每日市场登记 【内容】　登记今天的市场信息
-/pl 每日市场　查看今日市场
+/pl 每日市场登记 【内容】 + 1～4 张图　登记今日市场（需绑定星空码）
+/pl 每日市场　以合并转发查看今日成图
 /pl 每日市场 on|off|status　6:00 重置通知开关（管理员）
 
 图鉴
@@ -315,8 +316,11 @@ class PlanetBot(Star):
             return
 
         if action == "每日市场":
-            text = await self._daily_market(event, argument)
-            yield event.plain_result(text)
+            if argument.strip().lower() in {"on", "off", "status"}:
+                yield event.plain_result(await self._daily_market_notify(event, argument))
+                return
+            for result in await self._daily_market_view(event):
+                yield result
             return
 
         if action in {"删除账号", "解绑账号", "删除"}:
@@ -736,30 +740,131 @@ class PlanetBot(Star):
         text = "、".join("UID" if name == "uid" else "星空码" for name in labels)
         return f"💰 已解绑：{text}"
 
+    @staticmethod
+    def _event_image_sources(event: AstrMessageEvent) -> list[str]:
+        message = getattr(getattr(event, "message_obj", None), "message", None) or []
+        sources: list[str] = []
+        for component in message:
+            if not isinstance(component, Image):
+                continue
+            value = (
+                getattr(component, "file", "")
+                or getattr(component, "path", "")
+                or getattr(component, "url", "")
+            )
+            if value:
+                sources.append(str(value))
+        return sources[:4]
+
+    async def _download_event_images(
+        self,
+        sources: list[str],
+        folder: Path,
+    ) -> list[Path]:
+        await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+        paths: list[Path] = []
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            for index, source in enumerate(sources):
+                target = folder / f"{index}.png"
+                if source.startswith(("http://", "https://")):
+                    response = await client.get(source)
+                    response.raise_for_status()
+                    await asyncio.to_thread(target.write_bytes, response.content)
+                else:
+                    data = await asyncio.to_thread(Path(source).read_bytes)
+                    await asyncio.to_thread(target.write_bytes, data)
+                paths.append(target)
+        return paths
+
     async def _daily_market_add(self, event: AstrMessageEvent, argument: str) -> str:
         content = argument.strip().strip("【】").strip()
-        if not content:
-            return "用法：/pl 每日市场登记 【内容】"
-        result = await self.market.daily_add(str(event.get_sender_id()), content)
+        qq = str(event.get_sender_id())
+        bind = await self.market.bind_of(qq)
+        if not bind.get("code"):
+            return "还没绑定星空码，先发 /pl 绑定 <星空码>。"
+        sources = self._event_image_sources(event)
+        if not sources:
+            return "把 1～4 张截图和指令一起发过来，例如：/pl 每日市场登记 【今日市集】（附图）"
+        today = datetime.now(CHINA_TZ).date().isoformat()
+        folder = self.data_dir / "daily_market" / today / qq
+        try:
+            paths = await self._download_event_images(sources, folder)
+            composed = folder / "composed.jpg"
+            await asyncio.to_thread(
+                market_render.compose,
+                paths,
+                event.get_sender_name() or qq,
+                str(bind.get("code") or ""),
+                content,
+                datetime.now(CHINA_TZ).strftime("%m-%d"),
+                composed,
+            )
+        except Exception:
+            logger.warning("每日市场图片处理失败", exc_info=True)
+            return "图片处理失败了，换几张图再试试？"
+        result = await self.market.daily_set(
+            qq,
+            event.get_sender_name() or qq,
+            content,
+            [str(path) for path in paths],
+            str(composed),
+        )
         if isinstance(result, str):
             return result
-        return f"💰 已登记第 {result['seq']} 条：{content}"
+        return "💰 已登记今日市场，感谢您的分享！"
 
-    async def _daily_market(self, event: AstrMessageEvent, argument: str) -> str:
+    async def _daily_market_view(self, event: AstrMessageEvent) -> list[Any]:
+        entries = await self.market.daily_entries()
+        if not entries:
+            return [
+                event.plain_result(
+                    "今天还没有人登记，快来发 /pl 每日市场登记 【内容】（附图）吧！",
+                ),
+            ]
+        items: list[tuple[str, Path]] = []
+        for entry in entries:
+            path = Path(str(entry.get("composed") or ""))
+            exists = await asyncio.to_thread(path.exists)
+            if exists:
+                title = str(entry.get("name") or entry.get("code") or "每日市场")
+                items.append((title, path))
+        if not items:
+            return [event.plain_result("今天的成图好像还没生成，重新登记一次试试？")]
+        try:
+            from astrbot.api.message_components import Node, Nodes
+
+            nodes = []
+            for title, path in items:
+                nodes.append(
+                    Node(
+                        uin="0",
+                        name=f"每日市场 · {title}",
+                        content=[Image.fromFileSystem(str(path))],
+                    ),
+                )
+            return [event.chain_result([Nodes(nodes)])]
+        except Exception:
+            logger.info("合并转发不可用，改为连续发送成图", exc_info=True)
+            results = []
+            for _, path in items:
+                results.append(event.image_result(str(path)))
+            return results
+
+    async def _daily_market_notify(self, event: AstrMessageEvent, argument: str) -> str:
         action = argument.strip().lower()
-        if action in {"on", "off", "status"}:
-            if not event.is_admin():
-                return "❌ 每日市场通知开关仅允许管理员操作。"
-            if action == "status":
-                groups = await self.market.notify_groups()
-                state = "开启" if event.unified_msg_origin in groups else "关闭"
-                return f"💰 本群的每日市场重置通知：{state}"
-            await self.market.set_notify(
-                event.unified_msg_origin,
-                action == "on",
-            )
-            return "✅ 已开启本群的重置通知。" if action == "on" else "✅ 已关闭本群的重置通知。"
-        return await self.market.daily_text()
+        if action not in {"on", "off", "status"}:
+            return "用法：/pl 每日市场 on|off|status"
+        if not event.is_admin():
+            return "❌ 每日市场通知开关仅允许管理员操作。"
+        if action == "status":
+            groups = await self.market.notify_groups()
+            state = "开启" if event.unified_msg_origin in groups else "关闭"
+            return f"💰 本群的每日市场重置通知：{state}"
+        await self.market.set_notify(
+            event.unified_msg_origin,
+            action == "on",
+        )
+        return "✅ 已开启本群的重置通知。" if action == "on" else "✅ 已关闭本群的重置通知。"
 
     # ------------------------------------------------------------ 签到
 
