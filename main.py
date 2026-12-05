@@ -845,16 +845,21 @@ class PlanetBot(Star):
 
             nodes = []
             for title, path, code in items:
-                content = [Image.fromFileSystem(str(path))]
-                if code:
-                    content.append(Plain(f"\n{code}"))
                 nodes.append(
                     Node(
                         uin="0",
                         name=f"每日市场 · {title}",
-                        content=content,
+                        content=[Image.fromFileSystem(str(path))],
                     ),
                 )
+                if code:
+                    nodes.append(
+                        Node(
+                            uin="0",
+                            name=f"{title} · 星空码",
+                            content=[Plain(code)],
+                        ),
+                    )
             return [event.chain_result([Nodes(nodes)])]
         except Exception:
             logger.info("合并转发不可用，改为连续发送成图", exc_info=True)
