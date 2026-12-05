@@ -994,7 +994,7 @@ class PlanetBot(Star):
             return "还没有友邻数据，先往 data/neighbors.json 里加吧。"
         name = argument.strip()
         if not name:
-            today = datetime.now(CHINA_TZ).date()
+            today = self.neighbors.game_date()
             lines = ["🧑‍🌾 友邻列表（发 /pl 友邻 名字 看详情）"]
             for key in data:
                 lines.append(f"· {key}")
@@ -1008,7 +1008,7 @@ class PlanetBot(Star):
         likes = "、".join(str(item) for item in info.get("likes") or [])
         tags = "、".join(str(item) for item in info.get("tags") or [])
         dislikes = "、".join(str(item) for item in info.get("dislikes") or [])
-        today = datetime.now(CHINA_TZ).date()
+        today = self.neighbors.game_date()
         gift = self.neighbors.pick_gift(info, today)
         lines = [f"🧑‍🌾 {info['name']}"]
         if info.get("source"):

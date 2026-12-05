@@ -98,6 +98,13 @@ class NeighborService:
     async def set_groups(self, groups: list[str]) -> None:
         await self.plugin.put_kv_data(KV_GROUPS, groups)
 
+    @staticmethod
+    def game_date(now: datetime | None = None) -> date:
+        """游戏日：每天 06:00 换日，零点到六点仍算前一天。"""
+
+        current = now or datetime.now(CHINA_TZ)
+        return (current - timedelta(hours=6)).date()
+
     async def tick(self) -> None:
         if not self.enabled():
             return
@@ -105,11 +112,12 @@ class NeighborService:
         now = datetime.now(CHINA_TZ)
         if now.hour != hour or now.minute != minute:
             return
-        today = now.date().isoformat()
+        game_day = self.game_date(now)
+        today = game_day.isoformat()
         if await self.plugin.get_kv_data(KV_LAST, "") == today:
             return
         await self.plugin.put_kv_data(KV_LAST, today)
-        lines = self.daily_lines(now.date())
+        lines = self.daily_lines(game_day)
         if len(lines) <= 1:
             return
         text = "\n".join(lines)
