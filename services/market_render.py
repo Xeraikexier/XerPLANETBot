@@ -29,6 +29,21 @@ def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.I
     return ImageFont.load_default()
 
 
+def _wide_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """副标题用字库更全的微软雅黑，缺失时回退到汉仪元隆黑。"""
+
+    for path in (
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/msyhbd.ttc",
+    ):
+        if Path(path).exists():
+            try:
+                return ImageFont.truetype(path, size)
+            except OSError:
+                continue
+    return _font(size)
+
+
 def _fit(image: Image.Image, width: int, height: int) -> Image.Image:
     """等比缩放后居中放到卡片里，不裁剪原图。"""
 
@@ -52,7 +67,7 @@ def compose(
     draw = ImageDraw.Draw(canvas)
 
     title_font = _font(58, True)
-    sub_font = _font(30)
+    sub_font = _wide_font(32)
     date_font = _font(26)
     tag_font = _font(24)
 
@@ -69,15 +84,12 @@ def compose(
         radius=16,
         fill=FG,
     )
-    text_box = draw.textbbox((0, 0), badge, font=date_font)
     draw.text(
-        (
-            CANVAS_W - MARGIN - badge_w / 2 - (text_box[2] - text_box[0]) / 2,
-            72 - (text_box[3] - text_box[1]) / 2,
-        ),
+        (CANVAS_W - MARGIN - badge_w / 2, 72),
         badge,
         font=date_font,
         fill=BG,
+        anchor="mm",
     )
 
     positions = [
@@ -104,15 +116,12 @@ def compose(
                 radius=8,
                 fill=FG,
             )
-            box = draw.textbbox((0, 0), label, font=tag_font)
             draw.text(
-                (
-                    slot[0] + 28 - (box[2] - box[0]) / 2,
-                    slot[1] + 27 - (box[3] - box[1]) / 2,
-                ),
+                (slot[0] + 28, slot[1] + 27),
                 label,
                 font=tag_font,
                 fill=BG,
+                anchor="mm",
             )
 
     output.parent.mkdir(parents=True, exist_ok=True)

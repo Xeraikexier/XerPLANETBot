@@ -821,33 +821,38 @@ class PlanetBot(Star):
                     "今天还没有人登记，快来发 /pl 每日市场登记 【内容】（附图）吧！",
                 ),
             ]
-        items: list[tuple[str, Path]] = []
+        items: list[tuple[str, Path, str]] = []
         for entry in entries:
             path = Path(str(entry.get("composed") or ""))
             exists = await asyncio.to_thread(path.exists)
             if exists:
                 title = str(entry.get("name") or entry.get("code") or "每日市场")
-                items.append((title, path))
+                items.append((title, path, str(entry.get("code") or "")))
         if not items:
             return [event.plain_result("今天的成图好像还没生成，重新登记一次试试？")]
         try:
             from astrbot.api.message_components import Node, Nodes
 
             nodes = []
-            for title, path in items:
+            for title, path, code in items:
+                content = [Image.fromFileSystem(str(path))]
+                if code:
+                    content.append(Plain(f"\n星空码：{code}"))
                 nodes.append(
                     Node(
                         uin="0",
                         name=f"每日市场 · {title}",
-                        content=[Image.fromFileSystem(str(path))],
+                        content=content,
                     ),
                 )
             return [event.chain_result([Nodes(nodes)])]
         except Exception:
             logger.info("合并转发不可用，改为连续发送成图", exc_info=True)
             results = []
-            for _, path in items:
+            for _, path, code in items:
                 results.append(event.image_result(str(path)))
+                if code:
+                    results.append(event.plain_result(f"星空码：{code}"))
             return results
 
     async def _daily_market_notify(self, event: AstrMessageEvent, argument: str) -> str:
