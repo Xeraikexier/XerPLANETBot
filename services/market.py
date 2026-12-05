@@ -207,7 +207,7 @@ class MarketService:
 
     async def tick(self) -> None:
         now = datetime.now(CHINA_TZ)
-        if now.hour != 6 or now.minute != 0:
+        if now.hour != 6:
             return
         today = self._today()
         if await self.plugin.get_kv_data(KV_RESET, "") == today:

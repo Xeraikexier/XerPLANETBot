@@ -1,5 +1,12 @@
 # Changelog
 
+## Xver 1.5.4 - 2026-12-05
+
+### Fixed
+
+- 抽奖播报报 `cannot find platform for session`：改为记录群的真实 `unified_msg_origin` 再发送，不再手拼会话串。
+- 抽奖与每日市场重置改为“到点后当小时内补发”，避免 60 秒循环错过整分。
+
 ## Xver 1.5.3 - 2026-12-05
 
 ### Changed

@@ -575,6 +575,7 @@ class PlanetBot(Star):
             str(event.get_sender_id()),
             self._sender_name(event),
         )
+        await self.lottery.set_umo(gid, event.unified_msg_origin)
         if result.get("duplicate"):
             return f"🪐 你已经在名单里啦，是 {result['number']} 号~"
         return (
@@ -613,6 +614,7 @@ class PlanetBot(Star):
         action = argument.strip().casefold()
         if action in {"on", "开", "开启"}:
             await self.lottery.set_stats(gid, True)
+            await self.lottery.set_umo(gid, event.unified_msg_origin)
             return "✅ 已开启本群的抽奖播报，每天 21:00 发一条。"
         if action in {"off", "关", "关闭"}:
             await self.lottery.set_stats(gid, False)

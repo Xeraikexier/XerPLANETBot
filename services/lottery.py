@@ -12,6 +12,7 @@ from astrbot.api.message_components import At, Plain
 CHINA_TZ = timezone(timedelta(hours=8))
 KV_STATE = "lottery_state"
 KV_AUTO = "lottery_auto"
+KV_UMO = "lottery_umo"
 
 
 class LotteryService:
@@ -183,14 +184,28 @@ class LotteryService:
         chain.chain.append(Plain("集合啦！"))
         return chain
 
+    async def set_umo(self, gid: str, umo: str) -> None:
+        data = await self.plugin.get_kv_data(KV_UMO, {})
+        data = data if isinstance(data, dict) else {}
+        data[str(gid)] = umo
+        await self.plugin.put_kv_data(KV_UMO, data)
+
+    async def umo_of(self, gid: str) -> str:
+        data = await self.plugin.get_kv_data(KV_UMO, {})
+        if isinstance(data, dict):
+            value = str(data.get(str(gid)) or "")
+            if value:
+                return value
+        return f"aiocqhttp:GroupMessage:{gid}"
+
     async def push_group(self, gid: str) -> bool:
         state = await self._state(gid)
         entries = state.get("entries") or []
-        umo = f"aiocqhttp:GroupMessage:{gid}"
+        umo = await self.umo_of(gid)
         try:
             await self.plugin.context.send_message(umo, self._build_message(entries))
         except Exception:
-            logger.warning("抽奖播报发送失败：%s", gid, exc_info=True)
+            logger.warning("抽奖播报发送失败：%s（%s）", gid, umo, exc_info=True)
             return False
         return True
 
@@ -199,7 +214,7 @@ class LotteryService:
             return
         hour, minute = self.run_time()
         now = datetime.now(CHINA_TZ)
-        if now.hour != hour or now.minute != minute:
+        if now.hour != hour or now.minute < minute:
             return
         states = await self._states()
         today = self._today()
