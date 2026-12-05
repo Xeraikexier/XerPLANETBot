@@ -99,7 +99,7 @@ HELP_TEXT = """🌱 星布谷地助手
 MARKET_HELP = """💰 格连市场
 
 登记
-/pl 市场登记 <关键词> <星空码>　同一个关键词最多 3 个码
+/pl 市场登记 <关键词> [星空码]　不填则用自己绑定的星空码（每项最多 3 个）
 /pl 市场查询 <关键词>　查看该分项的星空码
 /pl 市场反馈 <关键词> <星空码>　反馈失效，直接移除
 /pl 市场列表　查看所有分项
@@ -284,7 +284,7 @@ class PlanetBot(Star):
             argument = argument.strip()
 
         if action in {"市场登记", "登记"}:
-            yield event.plain_result(await self._market_register(argument))
+            yield event.plain_result(await self._market_register(event, argument))
             return
 
         if action in {"市场查询", "查询"}:
@@ -662,11 +662,21 @@ class PlanetBot(Star):
             return "", ""
         return parts[0].strip(), parts[1].strip()
 
-    async def _market_register(self, argument: str) -> str:
-        keyword, code = self._split_keyword_code(argument)
-        if not keyword or not code:
-            return "用法：/pl 市场登记 <关键词> <星空码>"
-        code = code.upper()
+    async def _market_register(self, event: AstrMessageEvent, argument: str) -> str:
+        text = argument.strip()
+        if not text:
+            return "用法：/pl 市场登记 <关键词> [星空码]，不填星空码就用你自己绑定的那个。"
+        keyword, code = text, ""
+        parts = text.rsplit(maxsplit=1)
+        if len(parts) == 2 and CODE_PATTERN.match(parts[1].strip().upper()):
+            keyword, code = parts[0].strip(), parts[1].strip().upper()
+        if not code:
+            bind = await self.market.bind_of(str(event.get_sender_id()))
+            code = str(bind.get("code") or "").upper()
+            if not code:
+                return "你还没绑定星空码，先发 /pl 绑定 <星空码>，或者直接在指令后面写上星空码。"
+        if not keyword:
+            return "用法：/pl 市场登记 <关键词> [星空码]"
         if not CODE_PATTERN.match(code):
             return "星空码要是 8 位字母数字混合，比如 8YBP3CUM。"
         result = await self.market.register(keyword, code)
@@ -837,7 +847,7 @@ class PlanetBot(Star):
             for title, path, code in items:
                 content = [Image.fromFileSystem(str(path))]
                 if code:
-                    content.append(Plain(f"\n星空码：{code}"))
+                    content.append(Plain(f"\n{code}"))
                 nodes.append(
                     Node(
                         uin="0",
@@ -852,7 +862,7 @@ class PlanetBot(Star):
             for _, path, code in items:
                 results.append(event.image_result(str(path)))
                 if code:
-                    results.append(event.plain_result(f"星空码：{code}"))
+                    results.append(event.plain_result(code))
             return results
 
     async def _daily_market_notify(self, event: AstrMessageEvent, argument: str) -> str:
