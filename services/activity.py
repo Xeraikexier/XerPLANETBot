@@ -100,17 +100,18 @@ class ActivityService:
                 if stoken:
                     if "cookie_token=" not in cookie:
                         try:
-                            payload = await self.api.exchange_token(
+                            payload = await self.api.cookie_account_info(
                                 client,
                                 stoken,
                                 mid,
-                                4,
+                                str(row.get("stuid") or ""),
                             )
-                            token = payload.get("token")
+                            token = payload.get("cookie_token")
                             if token:
                                 cookie += f";cookie_token={token}"
+                                logger.info("已补 v1 cookie_token")
                         except Exception:
-                            logger.warning("换 v1 cookie_token 失败", exc_info=True)
+                            logger.warning("补 v1 cookie_token 失败", exc_info=True)
                     if "ltoken=" not in cookie:
                         try:
                             payload = await self.api.exchange_token(

@@ -351,19 +351,25 @@ class Miyoushe:
         client: httpx.AsyncClient,
         stoken: str,
         mid: str,
+        stuid: str = "",
     ) -> dict[str, Any]:
         """用 stoken 换 cookie_token 与账号 UID，供活动 Cookie 补齐 v1 登录态。"""
 
         response = await client.get(
-            f"{PASSPORT_API}/account/auth/api/getCookieAccountInfoBySToken",
-            params={"stoken": stoken},
+            "https://api-takumi.mihoyo.com/auth/api/getCookieAccountInfoBySToken",
             headers={
-                "User-Agent": f"Mozilla/5.0 miHoYoBBS/{LUNA_APP_VERSION}",
+                "Accept": "application/json, text/plain, */*",
+                "User-Agent": (
+                    "Mozilla/5.0 (Linux; Android 12; Unspecified Device) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
+                    f"Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/{LUNA_APP_VERSION}"
+                ),
                 "x-rpc-app_version": LUNA_APP_VERSION,
-                "x-rpc-client_type": "2",
-                "x-rpc-device_id": self.device_id,
-                "Cookie": f"stoken={stoken};mid={mid}",
-                "DS": ds_x4(query=f"stoken={stoken}"),
+                "x-rpc-client_type": "5",
+                "x-rpc-channel": "miyousheluodi",
+                "Origin": "https://webstatic.mihoyo.com",
+                "Referer": "https://webstatic.mihoyo.com/",
+                "Cookie": f"stuid={stuid or ''};stoken={stoken};mid={mid}",
             },
         )
         data = response.json()
@@ -383,7 +389,7 @@ class Miyoushe:
 
         cookie = f"stuid={stuid};stoken={stoken};mid={mid};ltuid={stuid}"
         try:
-            payload = await self.cookie_account_info(client, stoken, mid)
+            payload = await self.cookie_account_info(client, stoken, mid, stuid)
             token = payload.get("cookie_token") or payload.get("cookie_token_v2")
             if token:
                 cookie += f";cookie_token={token}"
