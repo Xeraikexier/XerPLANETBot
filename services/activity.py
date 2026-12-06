@@ -108,9 +108,16 @@ class ActivityService:
                     )
                     try:
                         info = await self.api.cookie_account_info(client, stoken, mid)
-                        same_account = str(info.get("uid") or "") in {"", ltuid}
+                        stoken_uid = str(info.get("uid") or "")
+                        same_account = stoken_uid in {"", ltuid}
+                        if not same_account:
+                            logger.warning(
+                                "活动签到：扫码账号 %s 与 Cookie 账号 %s 不一致，跳过换票",
+                                stoken_uid or "未知",
+                                ltuid or "未知",
+                            )
                     except Exception:
-                        logger.debug("stoken 账号校验失败", exc_info=True)
+                        logger.warning("活动签到：stoken 校验失败，跳过换票", exc_info=True)
                         same_account = False
                     if same_account:
                         if "cookie_token=" not in cookie:
