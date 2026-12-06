@@ -1,4 +1,4 @@
-"""米游社接口：扫码登录、社区签到、星布谷地官方版区与官网资讯。"""
+﻿"""米游社接口：扫码登录、社区签到、星布谷地官方版区与官网资讯。"""
 
 from __future__ import annotations
 
@@ -33,8 +33,8 @@ BBS_VERSION = "2.106.2"
 PASSPORT_X4_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
 BBS_SALT = "idMMaGYmVgPzh3wxmWudUXKUPGidO7GM"
 LUNA_BASE = "https://api-takumi.mihoyo.com/event/luna"
-LUNA_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
-LUNA_APP_VERSION = "2.118.1"
+LUNA_SALT = "4751cb5557bfad5e249e58462c39fb0a"
+LUNA_APP_VERSION = "2.117.0"
 BBS_X6_SALT = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"
 
 MIYOUSHE_UA = (
@@ -177,21 +177,22 @@ class Miyoushe:
         body: str,
     ) -> dict[str, str]:
         return {
-            "User-Agent": f"Mozilla/5.0 miHoYoBBS/{LUNA_APP_VERSION}",
+            "Accept": "application/json, text/plain, */*",
+            "User-Agent": (
+                "Mozilla/5.0 (Linux; Android 12; Unspecified Device) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
+                f"Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/{LUNA_APP_VERSION}"
+            ),
             "x-rpc-app_version": LUNA_APP_VERSION,
-            "x-rpc-client_type": "2",
-            "x-rpc-channel": "mihoyo",
+            "x-rpc-client_type": "5",
+            "x-rpc-channel": "miyousheluodi",
             "x-rpc-signgame": signgame,
             "x-rpc-device_id": _cookie_value(cookie, "_MHYUUID") or self.device_id,
-            "x-rpc-device_fp": _cookie_value(cookie, "DEVICEFP"),
-            "x-rpc-device_name": "Xiaomi MI 6",
-            "x-rpc-device_model": "Mi 6",
-            "x-rpc-csm_source": "myself",
-            "x-rpc-sys_version": "13",
             "Origin": "https://act.mihoyo.com",
             "Referer": "https://act.mihoyo.com/",
             "Cookie": cookie,
-            "DS": ds_v2(LUNA_SALT, body=body, query=query),
+            # 网页端 DS v1：只签 salt/t/r，不签 q 和 b
+            "DS": ds_v1(LUNA_SALT),
         }
 
     async def luna_home(
@@ -203,7 +204,7 @@ class Miyoushe:
     ) -> dict[str, Any]:
         query = f"lang=zh-cn&act_id={act_id}"
         response = await client.get(
-            f"{LUNA_BASE}/home?{query}",
+            f"{LUNA_BASE}/{signgame}/home?{query}",
             headers=self._luna_headers(signgame, cookie, query, ""),
         )
         data = response.json()
@@ -224,7 +225,7 @@ class Miyoushe:
     ) -> dict[str, Any]:
         query = f"lang=zh-cn&act_id={act_id}&region={region}&uid={uid}"
         response = await client.get(
-            f"{LUNA_BASE}/info?{query}",
+            f"{LUNA_BASE}/{signgame}/info?{query}",
             headers=self._luna_headers(signgame, cookie, query, ""),
         )
         data = response.json()
@@ -250,7 +251,7 @@ class Miyoushe:
             separators=(",", ":"),
         )
         response = await client.post(
-            f"{LUNA_BASE}/sign",
+            f"{LUNA_BASE}/{signgame}/sign",
             content=body,
             headers={
                 **self._luna_headers(signgame, cookie, query, body),
@@ -501,3 +502,4 @@ class Miyoushe:
                 },
             )
         return items
+

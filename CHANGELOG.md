@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.5.6 - 2026-12-06
+
+### Fixed
+
+- 活动签到对齐成熟实现 MihoyoBBSTools：路径改回 `/event/luna/hyg/{home,info,sign}`，改用网页端 DS v1（salt `4751cb5557...`，只签 salt/t/r）、`client_type: 5`、`app_version 2.117.0`、`x-rpc-channel: miyousheluodi`、`X-Rpc-Signgame: hyg`。此前的 `-100` 正是 DS 盐与路径组合不对导致。
+
 ## Xver 1.5.5 - 2026-12-06
 
 ### Changed
