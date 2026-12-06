@@ -60,7 +60,7 @@ HELP_TEXT = """🌱 星布谷地助手
 签到
 /pl 签到　立即给自己绑定的账号签到（含活动签到）
 /pl 自动签到 on|off|status　开启/关闭/查看每日签到（管理员）
-/pl 活动绑定 <Cookie>　绑定米游社网页 Cookie，用于活动签到
+/pl 签到绑定 <Cookie>　绑定米游社网页 Cookie（建议私聊发，活动签到需要）
 /pl 退出活动绑定　清除活动签到 Cookie
 
 友邻
@@ -327,7 +327,7 @@ class PlanetBot(Star):
             yield event.plain_result(await self._remove(event, argument))
             return
 
-        if action in {"活动绑定", "绑定活动", "绑定ck"}:
+        if action in {"活动绑定", "绑定活动", "绑定ck", "签到绑定", "绑定签到"}:
             yield event.plain_result(await self._bind_activity(event, argument))
             return
 
