@@ -78,15 +78,21 @@ class ActivityService:
         cookie = web_cookie.strip()
         cookie = cookie.replace("\r", "").replace("\n", "")
         if cookie:
-            # 网页 Cookie 补上扫码得到的 stoken/mid，有些接口两套都认。
-            additions = {
-                "stoken": str(row.get("stoken") or ""),
-                "stuid": str(row.get("stuid") or ""),
-                "mid": str(row.get("mid") or ""),
-            }
-            for key, value in additions.items():
-                if value and f"{key}=" not in cookie:
-                    cookie += f";{key}={value}"
+            # 网页 Cookie 已经带登录态时不要再混入扫码账号的 stoken，
+            # 否则两个账号的凭证拼在一起会被服务端判为无效。
+            has_login = any(
+                f"{key}=" in cookie
+                for key in ("cookie_token_v2", "cookie_token", "ltoken_v2", "ltoken")
+            )
+            if not has_login:
+                additions = {
+                    "stoken": str(row.get("stoken") or ""),
+                    "stuid": str(row.get("stuid") or ""),
+                    "mid": str(row.get("mid") or ""),
+                }
+                for key, value in additions.items():
+                    if value and f"{key}=" not in cookie:
+                        cookie += f";{key}={value}"
         else:
             cookie = await self.api.stoken_cookie(
                 client,
