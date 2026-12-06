@@ -60,6 +60,7 @@ HELP_TEXT = """🌱 星布谷地助手
 签到
 /pl 签到　立即给自己绑定的账号签到（含活动签到）
 /pl 自动签到 on|off|status　开启/关闭/查看每日签到（管理员）
+/pl 全量签到　立刻给所有绑定用户签到（管理员）
 /pl 签到绑定 <Cookie>　绑定米游社网页 Cookie（建议私聊发，活动签到需要）
 /pl 退出活动绑定　清除活动签到 Cookie
 
@@ -333,6 +334,10 @@ class PlanetBot(Star):
 
         if action in {"退出活动绑定", "解绑活动"}:
             yield event.plain_result(await self._unbind_activity(event))
+            return
+
+        if action in {"全量签到", "全员签到", "全部签到"}:
+            yield event.plain_result(await self._sign_all(event))
             return
 
         if action in {"抽奖报名", "报名", "参加抽奖"}:
@@ -936,6 +941,13 @@ class PlanetBot(Star):
                 f"绑定账号总数：{total}"
             )
         return "用法：/pl 自动签到 on|off|status"
+
+    async def _sign_all(self, event: AstrMessageEvent) -> str:
+        if not event.is_admin():
+            return "❌ 全量签到仅允许管理员操作。"
+        result = await self.signin.run_all(notify=False)
+        text = str(result.get("text") or "").strip()
+        return "📝 全量签到已执行\n" + text
 
     async def _manual_sign(self, event: AstrMessageEvent) -> str:
         qq = event.get_sender_id()

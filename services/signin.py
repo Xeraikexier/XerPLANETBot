@@ -125,6 +125,7 @@ class SigninService:
             "accounts": total_accounts,
             "ok": ok,
             "failed": failed,
+            "text": summary,
         }
 
     async def tick(self) -> None:
@@ -132,11 +133,12 @@ class SigninService:
             return
         hour, minute = self.run_time()
         now = datetime.now(CHINA_TZ)
-        if now.hour != hour or now.minute != minute:
+        # 到点之后当天任何时刻都可以补跑，避免重启/开启晚点错过整分。
+        if (now.hour, now.minute) < (hour, minute):
             return
         today = now.date().isoformat()
         if await self.plugin.get_kv_data(KV_LAST, "") == today:
             return
         await self.plugin.put_kv_data(KV_LAST, today)
-        logger.info("开始执行米游社每日签到")
+        logger.info("开始执行米游社每日签到（%02d:%02d 补跑）", now.hour, now.minute)
         await self.run_all()
