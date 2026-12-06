@@ -93,38 +93,6 @@ class ActivityService:
                 for key, value in additions.items():
                     if value and f"{key}=" not in cookie:
                         cookie += f";{key}={value}"
-            elif "cookie_token=" not in cookie or "ltoken=" not in cookie:
-                # 只有 v2 时，用扫码 stoken 走通行证 V2 换票，补 v1 登录态。
-                stoken = str(row.get("stoken") or "")
-                mid = str(row.get("mid") or "")
-                if stoken:
-                    if "cookie_token=" not in cookie:
-                        try:
-                            payload = await self.api.cookie_account_info(
-                                client,
-                                stoken,
-                                mid,
-                                str(row.get("stuid") or ""),
-                            )
-                            token = payload.get("cookie_token")
-                            if token:
-                                cookie += f";cookie_token={token}"
-                                logger.info("已补 v1 cookie_token")
-                        except Exception:
-                            logger.warning("补 v1 cookie_token 失败", exc_info=True)
-                    if "ltoken=" not in cookie:
-                        try:
-                            payload = await self.api.exchange_token(
-                                client,
-                                stoken,
-                                mid,
-                                2,
-                            )
-                            token = payload.get("token")
-                            if token:
-                                cookie += f";ltoken={token}"
-                        except Exception:
-                            logger.warning("换 v1 ltoken 失败", exc_info=True)
         else:
             cookie = await self.api.stoken_cookie(
                 client,
