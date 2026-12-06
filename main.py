@@ -641,6 +641,20 @@ class PlanetBot(Star):
         if not ltuid:
             return "Cookie 里没找到 ltuid/account_id，请重新复制。"
         await self.activity.set_cookie(str(event.get_sender_id()), cookie)
+        cookie_check = f"✅ 已记录活动签到 Cookie（米游社 UID {ltuid}）。"
+        try:
+            async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+                roles = await self.api.game_roles(client, cookie)
+            if roles:
+                role = roles[0]
+                cookie_check += (
+                    f"\n识别到角色：{role.get('nickname')}（{role.get('game_uid')}）"
+                    f" · {role.get('region_name') or role.get('region')}"
+                )
+            else:
+                cookie_check += "\n⚠️ 这个 Cookie 下没有查到星布谷地角色，签到会用不了。"
+        except Exception:
+            logger.debug("绑定后角色校验失败", exc_info=True)
         try:
             bot_api = getattr(getattr(event, "bot", None), "api", None)
             message_id = getattr(getattr(event, "message_obj", None), "message_id", None)
@@ -648,7 +662,7 @@ class PlanetBot(Star):
                 await bot_api.call_action("delete_msg", message_id=message_id)
         except Exception:
             logger.debug("撤回活动绑定消息失败", exc_info=True)
-        return "✅ 已记录活动签到 Cookie。如消息还在群里，请手动撤回。"
+        return cookie_check + "\n如消息还在群里，请手动撤回。"
 
     async def _unbind_activity(self, event: AstrMessageEvent) -> str:
         if await self.activity.clear_cookie(str(event.get_sender_id())):
