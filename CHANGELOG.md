@@ -1,5 +1,60 @@
 # Changelog
 
+## Xver 1.5.18 - 2026-12-07
+
+### Added
+
+- `/pl 全量签到`（管理员）：立刻给所有绑定用户跑一遍签到并返回汇总。
+- 每日签到改为“到点后当天内补跑”，重启或晚开开关也能自动补上。
+
+## Xver 1.5.17 - 2026-12-06
+
+### Changed
+
+- 移除已无用的 v1 换票逻辑，签到不再打无关警告。
+
+## Xver 1.5.16 - 2026-12-06
+
+### Fixed
+
+- 活动签到补 `account_mid_v2`（取 `ltmid_v2` 的值），修复 `-100`。
+
+## Xver 1.5.15 - 2026-12-06
+
+### Fixed
+
+- 换 v1 `cookie_token` 改用 `api-takumi` 主机。
+
+## Xver 1.5.14 - 2026-12-06
+
+### Fixed
+
+- 换票改走通行证 V2 `ma-cn-session/app/exchange`，兼容旧接口废弃。
+
+## Xver 1.5.13 - 2026-12-06
+
+### Changed
+
+- 换票前打印账号不一致警告，便于排查。
+
+## Xver 1.5.12 - 2026-12-06
+
+### Changed
+
+- 用扫码 stoken 换 v1 `ltoken`/`cookie_token` 再拼进活动 Cookie。
+
+## Xver 1.5.11 - 2026-12-06
+
+### Changed
+
+- 活动 Cookie 缺 v1 时用同账号 stoken 补 `cookie_token`。
+
+## Xver 1.5.10 - 2026-12-06
+
+### Added
+
+- `/pl 签到绑定` 后立即校验并回显识别到的星布谷地角色。
+
 ## Xver 1.5.9 - 2026-12-06
 
 ### Fixed
