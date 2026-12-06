@@ -1,4 +1,4 @@
-﻿"""米游社接口：扫码登录、社区签到、星布谷地官方版区与官网资讯。"""
+"""米游社接口：扫码登录、社区签到、星布谷地官方版区与官网资讯。"""
 
 from __future__ import annotations
 
@@ -295,6 +295,32 @@ class Miyoushe:
         rows = (data.get("data") or {}).get("list") or []
         return [row for row in rows if isinstance(row, dict)]
 
+    async def cookie_account_info(
+        self,
+        client: httpx.AsyncClient,
+        stoken: str,
+        mid: str,
+    ) -> dict[str, Any]:
+        """用 stoken 换 cookie_token 与账号 UID，供活动 Cookie 补齐 v1 登录态。"""
+
+        response = await client.get(
+            f"{PASSPORT_API}/account/auth/api/getCookieAccountInfoBySToken",
+            params={"stoken": stoken},
+            headers={
+                "User-Agent": f"Mozilla/5.0 miHoYoBBS/{LUNA_APP_VERSION}",
+                "x-rpc-app_version": LUNA_APP_VERSION,
+                "x-rpc-client_type": "2",
+                "x-rpc-device_id": self.device_id,
+                "Cookie": f"stoken={stoken};mid={mid}",
+                "DS": ds_x4(query=f"stoken={stoken}"),
+            },
+        )
+        data = response.json()
+        if str(data.get("retcode")) != "0":
+            raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
+        payload = data.get("data") or {}
+        return payload if isinstance(payload, dict) else {}
+
     async def stoken_cookie(
         self,
         client: httpx.AsyncClient,
@@ -306,20 +332,7 @@ class Miyoushe:
 
         cookie = f"stuid={stuid};stoken={stoken};mid={mid};ltuid={stuid}"
         try:
-            response = await client.get(
-                f"{PASSPORT_API}/account/auth/api/getCookieAccountInfoBySToken",
-                params={"stoken": stoken},
-                headers={
-                    "User-Agent": f"Mozilla/5.0 miHoYoBBS/{LUNA_APP_VERSION}",
-                    "x-rpc-app_version": LUNA_APP_VERSION,
-                    "x-rpc-client_type": "2",
-                    "x-rpc-device_id": self.device_id,
-                    "Cookie": f"stoken={stoken};mid={mid}",
-                    "DS": ds_x4(query=f"stoken={stoken}"),
-                },
-            )
-            data = response.json()
-            payload = data.get("data") or {}
+            payload = await self.cookie_account_info(client, stoken, mid)
             token = payload.get("cookie_token") or payload.get("cookie_token_v2")
             if token:
                 cookie += f";cookie_token={token}"

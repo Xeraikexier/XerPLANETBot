@@ -93,6 +93,32 @@ class ActivityService:
                 for key, value in additions.items():
                     if value and f"{key}=" not in cookie:
                         cookie += f";{key}={value}"
+            elif "cookie_token=" not in cookie:
+                # 只有 v2 时，用扫码 stoken 补一个 v1 cookie_token，
+                # 但必须先确认两者是同一个米游社账号。
+                stoken = str(row.get("stoken") or "")
+                if stoken:
+                    try:
+                        info = await self.api.cookie_account_info(
+                            client,
+                            stoken,
+                            str(row.get("mid") or ""),
+                        )
+                        token = info.get("cookie_token") or info.get("cookie_token_v2")
+                        same_account = str(info.get("uid") or "") in {
+                            "",
+                            Miyoushe.cookie_value(
+                                cookie,
+                                "ltuid_v2",
+                                "ltuid",
+                                "account_id_v2",
+                                "account_id",
+                            ),
+                        }
+                        if token and same_account:
+                            cookie += f";cookie_token={token}"
+                    except Exception:
+                        logger.debug("补 v1 cookie_token 失败", exc_info=True)
         else:
             cookie = await self.api.stoken_cookie(
                 client,
