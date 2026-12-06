@@ -93,32 +93,52 @@ class ActivityService:
                 for key, value in additions.items():
                     if value and f"{key}=" not in cookie:
                         cookie += f";{key}={value}"
-            elif "cookie_token=" not in cookie:
-                # 只有 v2 时，用扫码 stoken 补一个 v1 cookie_token，
-                # 但必须先确认两者是同一个米游社账号。
+            elif "cookie_token=" not in cookie or "ltoken=" not in cookie:
+                # 只有 v2 时，用扫码 stoken 换 v1 ltoken / cookie_token。
+                # 换之前先确认 stoken 和网页 Cookie 是同一个米游社账号。
                 stoken = str(row.get("stoken") or "")
+                mid = str(row.get("mid") or "")
                 if stoken:
+                    ltuid = Miyoushe.cookie_value(
+                        cookie,
+                        "ltuid_v2",
+                        "ltuid",
+                        "account_id_v2",
+                        "account_id",
+                    )
                     try:
-                        info = await self.api.cookie_account_info(
-                            client,
-                            stoken,
-                            str(row.get("mid") or ""),
-                        )
-                        token = info.get("cookie_token") or info.get("cookie_token_v2")
-                        same_account = str(info.get("uid") or "") in {
-                            "",
-                            Miyoushe.cookie_value(
-                                cookie,
-                                "ltuid_v2",
-                                "ltuid",
-                                "account_id_v2",
-                                "account_id",
-                            ),
-                        }
-                        if token and same_account:
-                            cookie += f";cookie_token={token}"
+                        info = await self.api.cookie_account_info(client, stoken, mid)
+                        same_account = str(info.get("uid") or "") in {"", ltuid}
                     except Exception:
-                        logger.debug("补 v1 cookie_token 失败", exc_info=True)
+                        logger.debug("stoken 账号校验失败", exc_info=True)
+                        same_account = False
+                    if same_account:
+                        if "cookie_token=" not in cookie:
+                            try:
+                                payload = await self.api.exchange_token(
+                                    client,
+                                    stoken,
+                                    mid,
+                                    4,
+                                )
+                                token = payload.get("token")
+                                if token:
+                                    cookie += f";cookie_token={token}"
+                            except Exception:
+                                logger.debug("换 v1 cookie_token 失败", exc_info=True)
+                        if "ltoken=" not in cookie:
+                            try:
+                                payload = await self.api.exchange_token(
+                                    client,
+                                    stoken,
+                                    mid,
+                                    2,
+                                )
+                                token = payload.get("token")
+                                if token:
+                                    cookie += f";ltoken={token}"
+                            except Exception:
+                                logger.debug("换 v1 ltoken 失败", exc_info=True)
         else:
             cookie = await self.api.stoken_cookie(
                 client,

@@ -35,6 +35,8 @@ BBS_SALT = "idMMaGYmVgPzh3wxmWudUXKUPGidO7GM"
 LUNA_BASE = "https://api-takumi.mihoyo.com/event/luna"
 LUNA_SALT = "4751cb5557bfad5e249e58462c39fb0a"
 LUNA_APP_VERSION = "2.117.0"
+PASSPORT_V2_SALT = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS"
+PASSPORT_CLIENT_VERSION = "2.44.0"
 BBS_X6_SALT = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"
 
 MIYOUSHE_UA = (
@@ -294,6 +296,55 @@ class Miyoushe:
             raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
         rows = (data.get("data") or {}).get("list") or []
         return [row for row in rows if isinstance(row, dict)]
+
+    async def exchange_token(
+        self,
+        client: httpx.AsyncClient,
+        stoken: str,
+        mid: str,
+        target: int,
+    ) -> dict[str, Any]:
+        """通行证 V2 换票：target 2 换 ltoken，4 换 cookie_token。"""
+
+        body = json.dumps(
+            {
+                "dst_token_type": target,
+                "src_token": {"token": stoken, "token_type": 1},
+                "mid": mid,
+            },
+            separators=(",", ":"),
+        )
+        stamp = str(int(time.time()))
+        nonce = str(random.randint(100000, 200000))
+        digest = _md5(
+            f"salt={PASSPORT_V2_SALT}&t={stamp}&r={nonce}&b={body}&q=",
+        )
+        response = await client.post(
+            f"{PASSPORT_API}/account/ma-cn-session/app/exchange",
+            content=body,
+            headers={
+                "accept": "application/json",
+                "content-type": "application/json",
+                "DS": f"{stamp},{nonce},{digest}",
+                "x-rpc-app_id": PASSPORT_APP_ID,
+                "x-rpc-client_type": "2",
+                "x-rpc-app_version": LUNA_APP_VERSION,
+                "x-rpc-game_biz": "bbs_cn",
+                "x-rpc-sys_version": "12",
+                "x-rpc-sdk_version": PASSPORT_CLIENT_VERSION,
+                "x-rpc-account_version": PASSPORT_CLIENT_VERSION,
+                "x-rpc-device_id": self.device_id,
+                "x-rpc-device_name": "Xiaomi MI 6",
+                "x-rpc-device_model": "Mi 6",
+                "User-Agent": "okhttp/4.9.3",
+            },
+        )
+        data = response.json()
+        logger.info("换票响应(%s)：%s", target, json.dumps(data, ensure_ascii=False)[:300])
+        if str(data.get("retcode")) != "0":
+            raise MiyousheError(f"{data.get('message')}({data.get('retcode')})")
+        payload = data.get("data") or {}
+        return payload if isinstance(payload, dict) else {}
 
     async def cookie_account_info(
         self,
