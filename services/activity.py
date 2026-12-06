@@ -134,6 +134,15 @@ class ActivityService:
             )
         uid = str(row.get("game_uid") or "")
         region = str(row.get("region") or "")
+        if "account_mid_v2=" not in cookie:
+            mid_value = Miyoushe.cookie_value(
+                cookie,
+                "ltmid_v2",
+                "ltmid",
+                "mid",
+            ) or str(row.get("mid") or "")
+            if mid_value:
+                cookie += f";account_mid_v2={mid_value}"
         names = [
             part.split("=", 1)[0].strip()
             for part in cookie.split(";")
