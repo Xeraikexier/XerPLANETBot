@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.5.9 - 2026-12-06
+
+### Fixed
+
+- `market_render` 改为按需导入 Pillow：服务器没装 Pillow 时插件仍能正常加载，只有生成成图时才报错。
+
 ## Xver 1.5.8 - 2026-12-06
 
 ### Fixed

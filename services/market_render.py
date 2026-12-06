@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
-
 CANVAS_W, CANVAS_H = 1440, 1080
 MARGIN = 48
 GAP = 24
@@ -17,7 +15,9 @@ LINE = "#C9B99A"
 FONT_DIR = Path(__file__).resolve().parent.parent / "Fonts"
 
 
-def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def _font(size: int, bold: bool = False):
+    from PIL import ImageFont
+
     candidates = ["汉仪元隆黑-90.ttf"] if bold else ["汉仪元隆黑-75.ttf", "2.ttf"]
     for name in candidates:
         path = FONT_DIR / name
@@ -29,8 +29,10 @@ def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.I
     return ImageFont.load_default()
 
 
-def _wide_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def _wide_font(size: int):
     """副标题用字库更全的微软雅黑，缺失时回退到汉仪元隆黑。"""
+
+    from PIL import ImageFont
 
     for path in (
         "C:/Windows/Fonts/msyh.ttc",
@@ -44,8 +46,10 @@ def _wide_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     return _font(size)
 
 
-def _fit(image: Image.Image, width: int, height: int) -> Image.Image:
+def _fit(image, width: int, height: int):
     """等比缩放后居中放到卡片里，不裁剪原图。"""
+
+    from PIL import Image
 
     ratio = min(width / image.width, height / image.height)
     size = (max(1, int(image.width * ratio)), max(1, int(image.height * ratio)))
@@ -63,6 +67,8 @@ def compose(
     date_text: str,
     output: Path,
 ) -> Path:
+    from PIL import Image, ImageDraw
+
     canvas = Image.new("RGB", (CANVAS_W, CANVAS_H), BG)
     draw = ImageDraw.Draw(canvas)
 
