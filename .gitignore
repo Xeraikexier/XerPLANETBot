@@ -2,3 +2,9 @@ __pycache__/
 *.pyc
 generated/
 .venv/
+
+# 花图鉴源文件与缓存，不进插件仓库
+images/鲜花图鉴/*.psd
+images/鲜花图鉴/已完成/
+images/鲜花图鉴/_备份/
+images/鲜花图鉴/normalized/

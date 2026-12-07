@@ -93,7 +93,9 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 每日市场 on|off|status　6:00 重置通知开关（管理员）
 
 图鉴
-/pl 小栖地｜礼物｜菜谱｜鲜花图鉴｜鲜花杂交｜成就｜食材｜问苗｜星海　发送对应图片
+/pl 小栖地｜礼物｜菜谱｜鲜花图鉴｜成就｜食材｜问苗｜星海　发送对应图片
+/pl 杂交 花名　发送该花的杂交图，支持简称（如 /pl 杂交 大花马）
+/pl 杂交　查看现有杂交图列表
 
 也支持 /星布谷地 前缀。"""
 
@@ -120,7 +122,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.0.0",
+    "1.6.0",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -387,6 +389,18 @@ class PlanetBot(Star):
 
         key = IMAGE_ALIASES.get(action)
         if key:
+            if key == "鲜花杂交":
+                if argument:
+                    chart = self._flower_chart_path(argument)
+                    if chart:
+                        yield event.image_result(chart)
+                        return
+                    yield event.plain_result(
+                        f"没找到「{argument}」的杂交图，发 /pl 杂交 看看有哪些花吧。"
+                    )
+                    return
+                yield event.plain_result(self._flower_chart_list())
+                return
             image_path = self._image_path(key)
             if not image_path:
                 yield event.plain_result(f"ℹ️ 还没有配置「{key}」的图片。")
@@ -1201,3 +1215,43 @@ class PlanetBot(Star):
         if not files:
             return ""
         return str(random.choice(files))
+
+    def _flower_chart_path(self, query: str) -> str:
+        """按花名模糊匹配杂交图，支持简称（大花马 → 大花马齿苋）。"""
+        query = "".join(str(query or "").split()).casefold()
+        if not query:
+            return ""
+        directory = Path(__file__).resolve().parent / "images" / "鲜花杂交"
+        charts = {
+            path.stem: path
+            for path in directory.iterdir()
+            if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+            and not path.stem.startswith("鲜花杂交-")
+        }
+        for name, path in charts.items():
+            if name.casefold() == query:
+                return str(path)
+        for name, path in charts.items():
+            lowered = name.casefold()
+            if lowered.startswith(query) or query in lowered:
+                return str(path)
+        def is_subsequence(short: str, long: str) -> bool:
+            iterator = iter(long)
+            return all(char in iterator for char in short)
+        for name, path in charts.items():
+            if is_subsequence(query, name.casefold()):
+                return str(path)
+        return ""
+
+    def _flower_chart_list(self) -> str:
+        directory = Path(__file__).resolve().parent / "images" / "鲜花杂交"
+        names = sorted(
+            path.stem
+            for path in directory.iterdir()
+            if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+            and not path.stem.startswith("鲜花杂交-")
+        )
+        if not names:
+            return "ℹ️ 还没有配置杂交图。"
+        body = "、".join(names)
+        return f"🌸 现有杂交图：{body}\n用法：/pl 杂交 花名，支持简称，比如 /pl 杂交 大花马"
