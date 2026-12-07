@@ -1,4 +1,4 @@
-"""XerPLANETBot · 星布谷地助手。"""
+﻿"""XerPLANETBot · 星布谷地助手。"""
 
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.1",
+    "1.6.2",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -1263,5 +1263,10 @@ class PlanetBot(Star):
         return f"🌸 现有杂交图：{body}\n用法：/pl 杂交 花名，支持简称，比如 /pl 杂交 大花马"
 
     def _flower_chart_overview(self) -> str:
-        path = Path(__file__).resolve().parent / "images" / "鲜花杂交" / "鲜花杂交合集.jpg"
-        return str(path) if path.exists() else ""
+        base = Path(__file__).resolve().parent / "images" / "鲜花杂交"
+        for suffix in (".png", ".jpg", ".jpeg", ".webp"):
+            path = base / f"鲜花杂交合集{suffix}"
+            if path.exists():
+                return str(path)
+        return ""
+
