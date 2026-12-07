@@ -122,7 +122,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.0",
+    "1.6.1",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -399,7 +399,11 @@ class PlanetBot(Star):
                         f"没找到「{argument}」的杂交图，发 /pl 杂交 看看有哪些花吧。"
                     )
                     return
-                yield event.plain_result(self._flower_chart_list())
+                overview = self._flower_chart_overview()
+                if overview:
+                    yield event.image_result(overview)
+                else:
+                    yield event.plain_result(self._flower_chart_list())
                 return
             image_path = self._image_path(key)
             if not image_path:
@@ -1227,6 +1231,7 @@ class PlanetBot(Star):
             for path in directory.iterdir()
             if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
             and not path.stem.startswith("鲜花杂交-")
+            and "合集" not in path.stem
         }
         for name, path in charts.items():
             if name.casefold() == query:
@@ -1250,8 +1255,13 @@ class PlanetBot(Star):
             for path in directory.iterdir()
             if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
             and not path.stem.startswith("鲜花杂交-")
+            and "合集" not in path.stem
         )
         if not names:
             return "ℹ️ 还没有配置杂交图。"
         body = "、".join(names)
         return f"🌸 现有杂交图：{body}\n用法：/pl 杂交 花名，支持简称，比如 /pl 杂交 大花马"
+
+    def _flower_chart_overview(self) -> str:
+        path = Path(__file__).resolve().parent / "images" / "鲜花杂交" / "鲜花杂交合集.jpg"
+        return str(path) if path.exists() else ""
