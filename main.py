@@ -36,6 +36,8 @@ IMAGE_ALIASES: dict[str, str] = {
     "赠礼": "礼物",
     "菜谱": "菜谱",
     "烹饪": "菜谱",
+    "友邻房屋": "友邻房屋",
+    "房屋升级": "友邻房屋",
     "鲜花": "鲜花图鉴",
     "鲜花图鉴": "鲜花图鉴",
     "杂交": "鲜花杂交",
@@ -93,7 +95,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 每日市场 on|off|status　6:00 重置通知开关（管理员）
 
 图鉴
-/pl 小栖地｜礼物｜菜谱｜鲜花图鉴｜成就｜食材｜问苗｜星海　发送对应图片
+/pl 小栖地｜礼物｜菜谱｜鲜花图鉴｜友邻房屋｜成就｜食材｜问苗｜星海　发送对应图片
 /pl 杂交 花名　发送该花的杂交图，支持简称（如 /pl 杂交 大花马）
 /pl 杂交　查看现有杂交图列表
 
@@ -122,7 +124,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.2",
+    "1.6.3",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -1269,4 +1271,5 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
