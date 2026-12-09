@@ -237,11 +237,13 @@ class LotteryService:
         state = await self._state(gid)
         entries = state.get("entries") or []
         umo = await self.umo_of(gid)
+        logger.info("抽奖播报：准备发送 gid=%s 人数=%s umo=%s", gid, len(entries), umo)
         try:
             await self.plugin.context.send_message(umo, self._build_message(entries))
         except Exception:
             logger.warning("抽奖播报发送失败：%s（%s）", gid, umo, exc_info=True)
             return False
+        logger.info("抽奖播报：已发送 gid=%s", gid)
         return True
 
     async def tick(self) -> None:
@@ -256,8 +258,10 @@ class LotteryService:
         for gid in list(states.keys()):
             state = await self._state(gid)
             if not state.get("on"):
+                logger.info("抽奖播报：群 %s 开关未开，跳过", gid)
                 continue
             if state.get("pushed") == today:
+                logger.info("抽奖播报：群 %s 今天已发过", gid)
                 continue
             if await self.push_group(gid):
                 state["pushed"] = today

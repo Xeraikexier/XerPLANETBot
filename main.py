@@ -125,7 +125,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.5",
+    "1.6.6",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -367,6 +367,10 @@ class PlanetBot(Star):
                 yield event.chain_result(result)
             else:
                 yield event.plain_result(result)
+            return
+
+        if action in {"抽奖播报测试", "播报测试"}:
+            yield event.plain_result(await self._lottery_push_test(event))
             return
 
         if action in {"抽奖报名统计", "报名统计"}:
@@ -658,6 +662,15 @@ class PlanetBot(Star):
         except TypeError:
             component = At(qq=qq)
         return [Plain("测试 @："), component, Plain(" 收到请回我一声~")]
+
+    async def _lottery_push_test(self, event: AstrMessageEvent) -> str:
+        if not event.is_admin():
+            return "❌ 播报测试仅管理员可用。"
+        gid = self._lottery_gid(event)
+        if not gid:
+            return "❌ 这个指令只能在群里用哦。"
+        ok = await self.lottery.push_group(gid)
+        return "✅ 播报已发送，看看有没有真的 @ 到人。" if ok else "❌ 播报发送失败，稍后看日志。"
 
     async def _lottery_stats(self, event: AstrMessageEvent, argument: str):
         gid = self._lottery_gid(event)
@@ -1302,6 +1315,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
