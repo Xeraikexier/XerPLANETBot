@@ -160,6 +160,19 @@ class LotteryService:
 
     # ------------------------------------------------------------ 播报
 
+    @staticmethod
+    def _person_component(person: dict[str, Any]) -> Any:
+        """尽量用真 @，拿不到 QQ 就退回昵称文本。"""
+
+        qq = str(person.get("qq") or "").strip()
+        name = str(person.get("name") or "").strip()
+        if qq.isdigit() and qq != "0":
+            try:
+                return At(qq=qq, name=name or qq)
+            except TypeError:
+                return At(qq=qq)
+        return Plain(name or qq or "?")
+
     def _build_message(
         self,
         entries: list[dict[str, Any]],
@@ -179,10 +192,32 @@ class LotteryService:
             for index, person in enumerate(people):
                 if index:
                     chain.chain.append(Plain(" "))
-                chain.chain.append(At(qq=str(person.get("qq") or "")))
+                chain.chain.append(self._person_component(person))
             chain.chain.append(Plain("\n"))
         chain.chain.append(Plain("集合啦！"))
         return chain
+
+    def build_status_message(self, entries: list[dict[str, Any]]) -> list[Any]:
+        """报名统计回复：带真 @ 的组件列表。"""
+
+        parts: list[Any] = [Plain("🪐当前报名名单\n")]
+        if not entries:
+            parts.append(Plain("还没人报名呢~"))
+            return parts
+        buckets = self._number_map(entries)
+        for number in range(1, self.slots() + 1):
+            people = buckets.get(number) or []
+            parts.append(Plain(f"{number}号："))
+            if not people:
+                parts.append(Plain("~\n"))
+                continue
+            for index, person in enumerate(people):
+                if index:
+                    parts.append(Plain(" "))
+                parts.append(self._person_component(person))
+            parts.append(Plain("\n"))
+        parts.append(Plain(f"共 {len(entries)} 人"))
+        return parts
 
     async def set_umo(self, gid: str, umo: str) -> None:
         data = await self.plugin.get_kv_data(KV_UMO, {})

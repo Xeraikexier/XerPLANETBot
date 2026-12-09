@@ -124,7 +124,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.3",
+    "1.6.4",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -361,7 +361,11 @@ class PlanetBot(Star):
             return
 
         if action in {"抽奖报名统计", "报名统计"}:
-            yield event.plain_result(await self._lottery_stats(event, argument))
+            result = await self._lottery_stats(event, argument)
+            if isinstance(result, list):
+                yield event.chain_result(result)
+            else:
+                yield event.plain_result(result)
             return
 
         if action == "自动签到":
@@ -630,7 +634,7 @@ class PlanetBot(Star):
             return "🪐 已关闭自动报名，之后需要自己发 /pl 抽奖报名。"
         return "🪐 你本来就没开自动报名呢~"
 
-    async def _lottery_stats(self, event: AstrMessageEvent, argument: str) -> str:
+    async def _lottery_stats(self, event: AstrMessageEvent, argument: str):
         gid = self._lottery_gid(event)
         if not gid:
             return "❌ 这个指令只能在群里用哦。"
@@ -646,7 +650,9 @@ class PlanetBot(Star):
             return "✅ 已关闭本群的抽奖播报。"
         state = await self.lottery._state(gid)
         head = "🪐 抽奖播报：开启中" if state.get("on") else "🪐 抽奖播报：已关闭"
-        return head + "\n\n" + self.lottery.format_status(state.get("entries") or [])
+        parts = [Plain(head + "\n")]
+        parts.extend(self.lottery.build_status_message(state.get("entries") or []))
+        return parts
 
     # ------------------------------------------------------------ 活动签到
 
@@ -1271,5 +1277,6 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
