@@ -80,6 +80,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 自动报名　每天自动参加
 /pl 退出自动报名　关闭自动报名
 /pl 抽奖报名统计 on|off|status　抽奖播报开关与名单（管理员）
+/pl test at <QQ号>　测试 @ 是否能真的提醒（管理员）
 
 格连市场
 /pl 市场　查看市场帮助
@@ -124,7 +125,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.4",
+    "1.6.5",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -358,6 +359,14 @@ class PlanetBot(Star):
 
         if action in {"退出自动报名", "取消自动报名"}:
             yield event.plain_result(await self._lottery_auto(event, False))
+            return
+
+        if action in {"test", "测试"}:
+            result = await self._test_command(event, argument)
+            if isinstance(result, list):
+                yield event.chain_result(result)
+            else:
+                yield event.plain_result(result)
             return
 
         if action in {"抽奖报名统计", "报名统计"}:
@@ -633,6 +642,22 @@ class PlanetBot(Star):
         if await self.lottery.auto_off(gid, qq):
             return "🪐 已关闭自动报名，之后需要自己发 /pl 抽奖报名。"
         return "🪐 你本来就没开自动报名呢~"
+
+    async def _test_command(self, event: AstrMessageEvent, argument: str):
+        if not event.is_admin():
+            return "❌ 测试指令仅管理员可用。"
+        arg = argument.strip()
+        lowered = arg.casefold()
+        if not lowered.startswith("at"):
+            return "用法：/pl test at <QQ号>"
+        qq = arg[2:].strip()
+        if not qq.isdigit():
+            return "用法：/pl test at <QQ号>"
+        try:
+            component = At(qq=qq, name=qq)
+        except TypeError:
+            component = At(qq=qq)
+        return [Plain("测试 @："), component, Plain(" 收到请回我一声~")]
 
     async def _lottery_stats(self, event: AstrMessageEvent, argument: str):
         gid = self._lottery_gid(event)
@@ -1277,6 +1302,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
