@@ -83,7 +83,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 退出自动报名　关闭自动报名
 /pl 抽奖报名统计 on|off|status　抽奖播报开关与名单（管理员）
 /pl 星订单播报 on|off|status　整点播报星订单刷新（02:00~06:00 静默，管理员）
-/pl 格连商店 <道具名>　搜索格连商店的星空码与价格
+/pl 格连商店 <道具名>　搜索格连商店的星空码与价格（也认 /pl 格连、/pl 商店）
 /pl test at <QQ号>　测试 @ 是否能真的提醒（管理员）
 
 格连市场
@@ -129,7 +129,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.8",
+    "1.6.9",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -379,8 +379,15 @@ class PlanetBot(Star):
                 yield event.plain_result(result)
             return
 
-        if action in {"格连商店", "格连"}:
-            yield event.plain_result(await self._grilen_search(argument))
+        if action.startswith("格连") or action.startswith("商店"):
+            keyword = argument.strip()
+            for prefix in ("格连商店", "格连", "商店"):
+                if action.startswith(prefix):
+                    rest = action[len(prefix):].strip()
+                    if rest:
+                        keyword = (rest + " " + keyword).strip()
+                    break
+            yield event.plain_result(await self._grilen_search(keyword))
             return
 
         if action in {"星订单播报", "星订单"}:
@@ -1377,6 +1384,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
