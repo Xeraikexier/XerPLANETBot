@@ -26,6 +26,7 @@ from .services.miyoushe import Miyoushe
 from .services.neighbors import NeighborService
 from .services.news import KV_SUBS, NewsService
 from .services.signin import KV_BINDINGS, SigninService
+from .services.star_order import StarOrderService
 
 CHINA_TZ = timezone(timedelta(hours=8))
 MAX_ACCOUNTS = 5
@@ -80,6 +81,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 自动报名　每天自动参加
 /pl 退出自动报名　关闭自动报名
 /pl 抽奖报名统计 on|off|status　抽奖播报开关与名单（管理员）
+/pl 星订单播报 on|off|status　整点播报星订单刷新（02:00~06:00 静默，管理员）
 /pl test at <QQ号>　测试 @ 是否能真的提醒（管理员）
 
 格连市场
@@ -125,7 +127,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.6",
+    "1.6.7",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -138,6 +140,7 @@ class PlanetBot(Star):
         self.lottery = LotteryService(self)
         self.activity = ActivityService(self, self.api)
         self.market = MarketService(self)
+        self.star_order = StarOrderService(self)
         self._loop_task: asyncio.Task[None] | None = None
         self._instance_id = f"{id(self)}-{int(time.time())}"
         self._generation = f"{self._instance_id}-{time.time_ns()}"
@@ -254,6 +257,10 @@ class PlanetBot(Star):
                 await self.market.tick()
             except Exception:
                 logger.warning("每日市场重置异常", exc_info=True)
+            try:
+                await self.star_order.tick()
+            except Exception:
+                logger.warning("星订单播报调度异常", exc_info=True)
             await asyncio.sleep(60)
 
     # ------------------------------------------------------------ 指令入口
@@ -367,6 +374,10 @@ class PlanetBot(Star):
                 yield event.chain_result(result)
             else:
                 yield event.plain_result(result)
+            return
+
+        if action in {"星订单播报", "星订单"}:
+            yield event.plain_result(await self._star_order_switch(event, argument))
             return
 
         if action in {"抽奖播报测试", "播报测试"}:
@@ -662,6 +673,23 @@ class PlanetBot(Star):
         except TypeError:
             component = At(qq=qq)
         return [Plain("测试 @："), component, Plain(" 收到请回我一声~")]
+
+    async def _star_order_switch(self, event: AstrMessageEvent, argument: str) -> str:
+        gid = self._lottery_gid(event)
+        if not gid:
+            return "❌ 这个指令只能在群里用哦。"
+        if not event.is_admin():
+            return "❌ 星订单播报开关仅允许群管理员操作。"
+        action = argument.strip().casefold()
+        if action in {"on", "开", "开启"}:
+            await self.star_order.set_on(gid, True)
+            await self.star_order.set_umo(gid, event.unified_msg_origin)
+            return "✅ 已开启星订单整点播报（02:00~06:00 静默）。"
+        if action in {"off", "关", "关闭"}:
+            await self.star_order.set_on(gid, False)
+            return "✅ 已关闭星订单整点播报。"
+        state = await self.star_order.is_on(gid)
+        return "🛰️ 星订单播报：开启中" if state else "🛰️ 星订单播报：已关闭"
 
     async def _lottery_push_test(self, event: AstrMessageEvent) -> str:
         if not event.is_admin():
@@ -1315,6 +1343,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
