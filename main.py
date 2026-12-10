@@ -20,6 +20,7 @@ from astrbot.api.star import Context, Star, register
 
 from .services import market_render
 from .services.activity import ActivityService
+from .services.grilen_shop import GrilenShopService
 from .services.lottery import LotteryService
 from .services.market import CODE_PATTERN, MarketService
 from .services.miyoushe import Miyoushe
@@ -82,6 +83,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 退出自动报名　关闭自动报名
 /pl 抽奖报名统计 on|off|status　抽奖播报开关与名单（管理员）
 /pl 星订单播报 on|off|status　整点播报星订单刷新（02:00~06:00 静默，管理员）
+/pl 格连商店 <道具名>　搜索格连商店的星空码与价格
 /pl test at <QQ号>　测试 @ 是否能真的提醒（管理员）
 
 格连市场
@@ -127,7 +129,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.7",
+    "1.6.8",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -141,6 +143,7 @@ class PlanetBot(Star):
         self.activity = ActivityService(self, self.api)
         self.market = MarketService(self)
         self.star_order = StarOrderService(self)
+        self.grilen_shop = GrilenShopService(self)
         self._loop_task: asyncio.Task[None] | None = None
         self._instance_id = f"{id(self)}-{int(time.time())}"
         self._generation = f"{self._instance_id}-{time.time_ns()}"
@@ -374,6 +377,10 @@ class PlanetBot(Star):
                 yield event.chain_result(result)
             else:
                 yield event.plain_result(result)
+            return
+
+        if action in {"格连商店", "格连"}:
+            yield event.plain_result(await self._grilen_search(argument))
             return
 
         if action in {"星订单播报", "星订单"}:
@@ -673,6 +680,33 @@ class PlanetBot(Star):
         except TypeError:
             component = At(qq=qq)
         return [Plain("测试 @："), component, Plain(" 收到请回我一声~")]
+
+    async def _grilen_search(self, argument: str) -> str:
+        keyword = argument.strip()
+        if not keyword:
+            return (
+                "🔍 格连商店搜索\n"
+                "用法：/pl 格连商店 道具名\n"
+                "例：/pl 格连商店 茄子种子"
+            )
+        result = await self.grilen_shop.search(keyword, limit=5)
+        if not result.get("ok"):
+            return f"❌ 搜索失败：{result.get('error') or '未知错误'}"
+        rows = result.get("rows") or []
+        if not rows:
+            return f"🔍 格连商店里没找到「{keyword}」。"
+        lines = [f"🔍 格连商店「{keyword}」（共 {result.get('total') or 0} 条，显示前 {len(rows)} 条）"]
+        for index, row in enumerate(rows, start=1):
+            bits = [row["name"]]
+            if row.get("count"):
+                bits.append(f"×{row['count']}")
+            if row.get("price"):
+                bits.append(f"{row['price']} 星币")
+            tail = f"星空码 {row['code']}"
+            if row.get("author"):
+                tail += f" · {row['author']}"
+            lines.append(f"{index}. " + " ".join(bits) + f"\n   {tail}")
+        return "\n".join(lines)
 
     async def _star_order_switch(self, event: AstrMessageEvent, argument: str) -> str:
         gid = self._lottery_gid(event)
@@ -1343,6 +1377,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
