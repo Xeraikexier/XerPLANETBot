@@ -59,19 +59,20 @@ class StarOrderService:
         now = datetime.now(CHINA_TZ)
         if now.minute > 1:
             return
-        if now.hour in SILENT_HOURS:
-            return
         stamp = now.strftime("%Y-%m-%d %H")
+        # 静默时段只静默“转盘抽奖倒计时”，星订单本身照常整点播报。
+        with_lottery = now.hour not in SILENT_HOURS
         states = await self._kv(KV_ON, {})
         lasts = await self._kv(KV_LAST, {})
         changed = False
         for gid, enabled in states.items():
             if not enabled or str(lasts.get(gid)) == stamp:
                 continue
+            text = MESSAGE + "\n" + lottery_line(now) if with_lottery else MESSAGE
             try:
                 await self.plugin.context.send_message(
                     await self.umo_of(gid),
-                    MessageChain([Plain(MESSAGE + "\n" + lottery_line(now))]),
+                    MessageChain([Plain(text)]),
                 )
             except Exception:
                 logger.warning("星订单播报发送失败：%s", gid, exc_info=True)
