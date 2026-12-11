@@ -14,7 +14,8 @@ KV_ON = "star_order_on"
 KV_UMO = "star_order_umo"
 KV_LAST = "star_order_last"
 
-SILENT_HOURS = {22, 23, 0, 1, 2, 3, 4, 5, 6}
+SILENT_HOURS = {2, 3, 4, 5, 6}
+LOTTERY_SILENT_HOURS = {22, 23, 0, 1}
 LOTTERY_HOUR = 21
 MESSAGE = "【星订单】已刷新，快去看看有没有高价订单吧！"
 
@@ -59,9 +60,11 @@ class StarOrderService:
         now = datetime.now(CHINA_TZ)
         if now.minute > 1:
             return
+        # 02:00~06:00 整条不播；其余整点播星订单，22:00~01:00 只去掉抽奖倒计时那行。
+        if now.hour in SILENT_HOURS:
+            return
         stamp = now.strftime("%Y-%m-%d %H")
-        # 静默时段只静默“转盘抽奖倒计时”，星订单本身照常整点播报。
-        with_lottery = now.hour not in SILENT_HOURS
+        with_lottery = now.hour not in LOTTERY_SILENT_HOURS
         states = await self._kv(KV_ON, {})
         lasts = await self._kv(KV_LAST, {})
         changed = False
