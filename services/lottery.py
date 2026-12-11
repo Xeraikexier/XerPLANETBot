@@ -259,7 +259,8 @@ class LotteryService:
             return False
         for platform in platforms:
             try:
-                if platform.meta().id != "aiocqhttp":
+                meta = platform.meta()
+                if "aiocqhttp" not in f"{meta.id} {meta.name}":
                     continue
                 bot = getattr(platform, "bot", None)
                 if bot is None:

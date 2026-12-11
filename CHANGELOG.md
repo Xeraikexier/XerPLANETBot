@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.6.17 - 2026-12-11
+
+### Fixed
+
+- 修正 OneBot 平台识别条件（平台 id 是实例名，不是 aiocqhttp），抽奖播报现在会走原生 `at` 段。
+
 ## Xver 1.6.16 - 2026-12-11
 
 ### Changed
