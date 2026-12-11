@@ -21,7 +21,7 @@ MESSAGE = "【星订单】已刷新，快去看看有没有高价订单吧！"
 
 def lottery_line(now: datetime) -> str:
     if now.hour == LOTTERY_HOUR:
-        return "🎡 星空街市转盘抽奖开始啦！今晚有空的快来报名吧！"
+        return "🎡 星空街市转盘抽奖开始啦！大家集合啦！"
     hours = (LOTTERY_HOUR - now.hour) % 24
     return f"🎡 距离今晚星空街市转盘抽奖还有 {hours} 小时，今晚有空的快来报名啦！"
 
