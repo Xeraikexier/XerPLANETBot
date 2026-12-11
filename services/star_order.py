@@ -14,8 +14,16 @@ KV_ON = "star_order_on"
 KV_UMO = "star_order_umo"
 KV_LAST = "star_order_last"
 
-SILENT_HOURS = {2, 3, 4, 5, 6}
+SILENT_HOURS = {22, 23, 0, 1, 2, 3, 4, 5, 6}
+LOTTERY_HOUR = 21
 MESSAGE = "【星订单】已刷新，快去看看有没有高价订单吧！"
+
+
+def lottery_line(now: datetime) -> str:
+    if now.hour == LOTTERY_HOUR:
+        return "🎡 星空街市转盘抽奖开始啦！今晚有空的快来报名吧！"
+    hours = (LOTTERY_HOUR - now.hour) % 24
+    return f"🎡 距离今晚星空街市转盘抽奖还有 {hours} 小时，今晚有空的快来报名啦！"
 
 
 class StarOrderService:
@@ -63,7 +71,7 @@ class StarOrderService:
             try:
                 await self.plugin.context.send_message(
                     await self.umo_of(gid),
-                    MessageChain([Plain(MESSAGE)]),
+                    MessageChain([Plain(MESSAGE + "\n" + lottery_line(now))]),
                 )
             except Exception:
                 logger.warning("星订单播报发送失败：%s", gid, exc_info=True)
