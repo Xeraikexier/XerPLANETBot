@@ -250,6 +250,25 @@ class LotteryService:
         logger.info("抽奖播报：已发送 gid=%s", gid)
         return True
 
+    async def push_test(self, gid: str, qq: str) -> bool:
+        """只 @ 触发者本人的播报测试，不打扰其他报名成员。"""
+
+        chain = MessageChain(
+            [
+                Plain("🧪 播报测试："),
+                self._person_component({"qq": qq, "name": ""}),
+                Plain(" 收到说明 @ 与 OneBot 通道都正常。"),
+            ]
+        )
+        if await self._send_via_onebot(gid, chain):
+            return True
+        try:
+            await self.plugin.context.send_message(await self.umo_of(gid), chain)
+        except Exception:
+            logger.warning("播报测试发送失败：%s", gid, exc_info=True)
+            return False
+        return True
+
     async def _send_via_onebot(self, gid: str, chain: MessageChain) -> bool:
         """走 OneBot 原生段发群消息，保证 @ 真的能提醒到人。"""
 
