@@ -131,7 +131,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.14",
+    "1.6.15",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -155,6 +155,14 @@ class PlanetBot(Star):
             previous.cancel()
             logger.info("已取消上一个 XerPLANETBot 后台任务")
         logger.info("XerPLANETBot 已加载，版本 %s", self._version())
+        # 插件加载即启动后台循环，避免重载后必须等一条指令才开始计时。
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is not None:
+            self._loop_task = running.create_task(self._loop())
+            context._xer_planet_loop = self._loop_task
 
     @staticmethod
     def _version() -> str:
@@ -241,6 +249,15 @@ class PlanetBot(Star):
         while True:
             if not await self._is_active_owner():
                 return
+            # 整点播报优先，避免被资讯抓取等耗时任务拖到 x:01 之后。
+            try:
+                await self.lottery.tick()
+            except Exception:
+                logger.warning("抽奖播报调度异常", exc_info=True)
+            try:
+                await self.star_order.tick()
+            except Exception:
+                logger.warning("星订单播报调度异常", exc_info=True)
             try:
                 await self.signin.tick()
             except Exception:
@@ -255,18 +272,12 @@ class PlanetBot(Star):
             except Exception:
                 logger.warning("资讯调度异常", exc_info=True)
             try:
-                await self.lottery.tick()
-            except Exception:
-                logger.warning("抽奖播报调度异常", exc_info=True)
-            try:
                 await self.market.tick()
             except Exception:
                 logger.warning("每日市场重置异常", exc_info=True)
-            try:
-                await self.star_order.tick()
-            except Exception:
-                logger.warning("星订单播报调度异常", exc_info=True)
-            await asyncio.sleep(60)
+            # 对齐到下一分钟的第 0.3 秒，保证 x:00 的播报不漂移。
+            now = datetime.now(CHINA_TZ)
+            await asyncio.sleep(max(1.0, 60.3 - now.second))
 
     # ------------------------------------------------------------ 指令入口
 
@@ -1386,6 +1397,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 

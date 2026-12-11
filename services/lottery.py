@@ -238,13 +238,46 @@ class LotteryService:
         entries = state.get("entries") or []
         umo = await self.umo_of(gid)
         logger.info("抽奖播报：准备发送 gid=%s 人数=%s umo=%s", gid, len(entries), umo)
+        chain = self._build_message(entries)
+        if await self._send_via_onebot(gid, chain):
+            logger.info("抽奖播报：已发送(OneBot) gid=%s", gid)
+            return True
         try:
-            await self.plugin.context.send_message(umo, self._build_message(entries))
+            await self.plugin.context.send_message(umo, chain)
         except Exception:
             logger.warning("抽奖播报发送失败：%s（%s）", gid, umo, exc_info=True)
             return False
         logger.info("抽奖播报：已发送 gid=%s", gid)
         return True
+
+    async def _send_via_onebot(self, gid: str, chain: MessageChain) -> bool:
+        """走 OneBot 原生段发群消息，保证 @ 真的能提醒到人。"""
+
+        try:
+            platforms = self.plugin.context.platform_manager.platform_insts
+        except Exception:
+            return False
+        for platform in platforms:
+            try:
+                if platform.meta().id != "aiocqhttp":
+                    continue
+                bot = getattr(platform, "bot", None)
+                if bot is None:
+                    continue
+                segments = []
+                for comp in chain.chain:
+                    if isinstance(comp, Plain):
+                        segments.append({"type": "text", "data": {"text": comp.text}})
+                    elif isinstance(comp, At):
+                        segments.append({"type": "at", "data": {"qq": str(comp.qq)}})
+                if not segments:
+                    return False
+                await bot.call_action("send_group_msg", group_id=int(gid), message=segments)
+                return True
+            except Exception:
+                logger.warning("抽奖播报 OneBot 发送失败，改用通用发送", exc_info=True)
+                continue
+        return False
 
     async def tick(self) -> None:
         if not self.enabled():
