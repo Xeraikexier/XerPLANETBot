@@ -131,7 +131,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.20",
+    "1.6.21",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -461,6 +461,14 @@ class PlanetBot(Star):
                     yield event.image_result(overview)
                 else:
                     yield event.plain_result(self._flower_chart_list())
+                return
+            if key == "星海":
+                paths = self._image_paths(key)
+                if not paths:
+                    yield event.plain_result("ℹ️ 还没有配置「星海」的图片。")
+                    return
+                for path in paths:
+                    yield event.image_result(path)
                 return
             image_path = self._image_path(key)
             if not image_path:
@@ -1348,6 +1356,16 @@ class PlanetBot(Star):
             return ""
         return str(random.choice(files))
 
+    def _image_paths(self, key: str) -> list[str]:
+        directory = Path(__file__).resolve().parent / "images" / key
+        if not directory.exists():
+            return []
+        return [
+            str(path)
+            for path in sorted(directory.iterdir())
+            if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+        ]
+
     def _flower_chart_path(self, query: str) -> str:
         """按花名模糊匹配杂交图，支持简称（大花马 → 大花马齿苋）。"""
         query = "".join(str(query or "").split()).casefold()
@@ -1397,6 +1415,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
