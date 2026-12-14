@@ -261,6 +261,7 @@ class LotteryService:
             ]
         )
         if await self._send_via_onebot(gid, chain):
+            logger.info("播报测试：已发送 %s", qq)
             return True
         try:
             await self.plugin.context.send_message(await self.umo_of(gid), chain)
@@ -285,14 +286,19 @@ class LotteryService:
                 if bot is None:
                     continue
                 segments = []
+                summary = []
                 for comp in chain.chain:
                     if isinstance(comp, Plain):
                         segments.append({"type": "text", "data": {"text": comp.text}})
+                        summary.append(f"text({len(comp.text)})")
                     elif isinstance(comp, At):
                         segments.append({"type": "at", "data": {"qq": str(comp.qq)}})
+                        summary.append(f"at({comp.qq})")
                 if not segments:
                     return False
-                await bot.call_action("send_group_msg", group_id=int(gid), message=segments)
+                logger.info("抽奖播报段：%s", " ".join(summary))
+                resp = await bot.call_action("send_group_msg", group_id=int(gid), message=segments)
+                logger.info("抽奖播报 OneBot 返回：%s", str(resp)[:200])
                 return True
             except Exception:
                 logger.warning("抽奖播报 OneBot 发送失败，改用通用发送", exc_info=True)
