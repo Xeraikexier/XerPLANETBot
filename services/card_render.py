@@ -94,16 +94,32 @@ class CardRenderer:
             if card is None:
                 self._center_text(draw, (x, y, x + TILE_W, y + TILE_H), "空位", f_name, MUTED)
                 continue
-            # 序号在顶部居中
-            badge = 52
-            nbx = x + (TILE_W - badge) // 2
-            nby = y + 18
-            draw.rounded_rectangle([nbx, nby, nbx + badge, nby + badge], radius=14, fill=ACCENT)
-            self._center_text(draw, (nbx, nby, nbx + badge, nby + badge), str(card.get("no", index + 1)), f_num, (255, 255, 255))
-            # 项目名在序号下方居中
+            # 序号与项目名作为一个整体水平居中，序号在项目名左侧
             name = str(card.get("name") or "")
             l, t, r, b = draw.textbbox((0, 0), name, font=f_name)
-            draw.text((x + (TILE_W - (r - l)) / 2 - l, y + 80), name, font=f_name, fill=INK)
+            name_w, name_h = r - l, b - t
+            nl, nt, nr, nb = draw.textbbox((0, 0), "8", font=f_num)
+            num_h, num_w = nb - nt, nr - nl
+            badge_h = num_h + 6
+            badge_w = max(badge_h, num_w + 12)
+            gap = 10
+            total_w = badge_w + gap + name_w
+            gx = x + (TILE_W - total_w) // 2
+            top = y + 26
+            draw.rounded_rectangle([gx, top, gx + badge_w, top + badge_h], radius=10, fill=ACCENT)
+            self._center_text(
+                draw,
+                (gx, top, gx + badge_w, top + badge_h),
+                str(card.get("no", index + 1)),
+                f_num,
+                (255, 255, 255),
+            )
+            draw.text(
+                (gx + badge_w + gap - l, top + (badge_h - name_h) / 2 - t),
+                name,
+                font=f_name,
+                fill=INK,
+            )
             # 250x250 缩略图背景放在下半区
             bx, by = x + (TILE_W - 250) // 2, y + 132
             draw.rounded_rectangle([bx, by, bx + 250, by + 250], radius=16, fill=PH)

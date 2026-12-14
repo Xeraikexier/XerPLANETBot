@@ -185,7 +185,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.7.2",
+    "1.7.3",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -844,10 +844,10 @@ class PlanetBot(Star):
     @staticmethod
     def _image_text_result(event: AstrMessageEvent, image: Any, text: str) -> Any:
         parts = []
+        if text:
+            parts.append(Plain(text + ("\n" if image else "")))
         if image:
             parts.append(Image.fromFileSystem(str(image)))
-        if text:
-            parts.append(Plain(("\n" if image else "") + text))
         return event.chain_result(parts)
 
     async def _grilen_type(self, type_name: str) -> tuple[str, Any]:
@@ -1727,6 +1727,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
