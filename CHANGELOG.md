@@ -1,5 +1,11 @@
 # Changelog
 
+## Xver 1.7.1 - 2026-12-15
+
+### Fixed
+
+- 图鉴缩略图缓存键计算时字符串未编码就做哈希，导致指令抛 `Strings must be encoded before hashing`。
+
 ## Xver 1.7.0 - 2026-12-15
 
 ### Added

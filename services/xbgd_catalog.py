@@ -209,7 +209,7 @@ class XbgdCatalogService:
     # ------------------------------------------------------------ 缩略图
 
     def thumb_path(self, item: dict[str, Any]) -> Path:
-        key = hashlib.sha1(str(item.get("id") or item.get("name") or "")).hexdigest()
+        key = hashlib.sha1(str(item.get("id") or item.get("name") or "").encode("utf-8")).hexdigest()
         return self.thumbs_dir / f"{key}.webp"
 
     async def ensure_thumb(self, item: dict[str, Any], client: httpx.AsyncClient | None = None) -> Path | None:
