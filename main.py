@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import io
 import random
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +30,52 @@ from .services.neighbors import NeighborService
 from .services.news import KV_SUBS, NewsService
 from .services.signin import KV_BINDINGS, SigninService
 from .services.star_order import StarOrderService
+
+
+def _log_action(plugin_label: str):
+    """每条指令执行完补一条后台日志，方便追溯。"""
+
+    def decorator(func):
+        @wraps(func)
+        async def wrapper(self, event, *args, **kwargs):
+            started = time.monotonic()
+            input_text = str(getattr(event, "message_str", "") or "")[:80]
+            sender = str(event.get_sender_id()) if hasattr(event, "get_sender_id") else ""
+            group = str(event.get_group_id()) if hasattr(event, "get_group_id") else ""
+            count = 0
+            failed = ""
+            try:
+                raw = func(self, event, *args, **kwargs)
+                if inspect.isasyncgen(raw):
+                    async for item in raw:
+                        count += 1
+                        yield item
+                elif inspect.isawaitable(raw):
+                    value = await raw
+                    if value is not None:
+                        count += 1
+                        yield value
+                elif raw is not None:
+                    count += 1
+                    yield raw
+            except Exception as exc:
+                failed = f"{type(exc).__name__}: {exc}"
+                raise
+            finally:
+                logger.info(
+                    "指令执行[%s] 用户=%s 群=%s 输入=%s 回复=%d条 耗时=%.2fs%s",
+                    plugin_label,
+                    sender or "-",
+                    group or "-",
+                    input_text or "-",
+                    count,
+                    time.monotonic() - started,
+                    f" 出错={failed}" if failed else "",
+                )
+
+        return wrapper
+
+    return decorator
 
 CHINA_TZ = timezone(timedelta(hours=8))
 MAX_ACCOUNTS = 5
@@ -132,7 +180,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.24",
+    "1.6.25",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -283,6 +331,7 @@ class PlanetBot(Star):
     # ------------------------------------------------------------ 指令入口
 
     @filter.command("pl", alias={"星布谷地"})
+    @_log_action("星布谷地")
     async def planet(self, event: AstrMessageEvent):
         self._start_loop()
         text = str(event.message_str or "").strip()
@@ -1450,6 +1499,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
