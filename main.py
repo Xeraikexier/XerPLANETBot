@@ -86,6 +86,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 抽奖报名统计 on|off|status　抽奖播报开关与名单（管理员）
 /pl 星订单播报 on|off|status　整点播报星订单刷新（02:00~06:00 静默，管理员）
 /pl 格连商店 <道具名>　搜索格连商店的星空码与价格（也认 /pl 格连、/pl 商店）
+/pl 格连 目录　格连商店分项目录图；/pl 格连 分项 <分项名> 看最近 10 件
 /pl test at <QQ号>　测试 @ 是否能真的提醒（管理员）
 
 格连市场
@@ -131,7 +132,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.21",
+    "1.6.22",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -400,6 +401,20 @@ class PlanetBot(Star):
                     if rest:
                         keyword = (rest + " " + keyword).strip()
                     break
+            if keyword == "目录":
+                catalog = Path(__file__).resolve().parent / "images" / "格连目录" / "格连目录-01.png"
+                if catalog.exists():
+                    yield event.image_result(str(catalog))
+                else:
+                    yield event.plain_result("ℹ️ 还没有生成分项目录图。")
+                return
+            if keyword.startswith("分项"):
+                type_name = keyword[2:].strip()
+                if not type_name:
+                    yield event.plain_result("用法：/pl 格连 分项 分项名，比如 /pl 格连 分项 单人椅")
+                    return
+                yield event.plain_result(await self._grilen_type(type_name))
+                return
             yield event.plain_result(await self._grilen_search(keyword))
             return
 
@@ -709,6 +724,26 @@ class PlanetBot(Star):
             component = At(qq=qq)
         return [Plain("测试 @："), component, Plain(" 收到请回我一声~")]
 
+    async def _grilen_type(self, type_name: str) -> str:
+        result = await self.grilen_shop.list_by_type(type_name, limit=10)
+        if not result.get("ok"):
+            return f"❌ 搜索失败：{result.get('error') or '未知错误'}"
+        rows = result.get("rows") or []
+        if not rows:
+            return f"🔍 没找到「{type_name}」分项的商品，检查下分项名？发 /pl 格连 目录 看全部。"
+        lines = [f"🏷️ 格连商店「{type_name}」最近 {len(rows)} 件"]
+        for index, row in enumerate(rows, start=1):
+            bits = [row["name"]]
+            if row.get("count"):
+                bits.append(f"×{row['count']}")
+            if row.get("price"):
+                bits.append(f"{row['price']} 碎钱")
+            tail = f"星空码 {row['code']}"
+            if row.get("author"):
+                tail += f" · {row['author']}"
+            lines.append(f"{index}. " + " ".join(bits) + f"\n   {tail}")
+        return "\n".join(lines)
+
     async def _grilen_search(self, argument: str) -> str:
         keyword = argument.strip()
         if not keyword:
@@ -729,7 +764,7 @@ class PlanetBot(Star):
             if row.get("count"):
                 bits.append(f"×{row['count']}")
             if row.get("price"):
-                bits.append(f"{row['price']} 星币")
+                bits.append(f"{row['price']} 碎钱")
             tail = f"星空码 {row['code']}"
             if row.get("author"):
                 tail += f" · {row['author']}"
@@ -1415,6 +1450,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
