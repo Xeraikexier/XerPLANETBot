@@ -20,7 +20,11 @@ BORDER = (224, 216, 198)
 PH = (240, 234, 220)
 
 COLS = 5
-TILE_W, TILE_H = 300, 400
+TILE_W = 300
+THUMB_BOX = 250
+TOP_PAD = 18
+TEXT_THUMB_GAP = 18
+BOTTOM_PAD = 18
 GAP = 16
 PAD = 28
 HEADER = 118
@@ -74,13 +78,17 @@ class CardRenderer:
         cols = COLS
         slots = list(cards[: cols * 4]) + [None] * max(0, COLS - len(cards))
         rows = (len(slots) + cols - 1) // cols
-        width = PAD * 2 + COLS * TILE_W + (COLS - 1) * GAP
-        height = HEADER + rows * (TILE_H + GAP) + PAD
-        img = Image.new("RGB", (width, height), BG)
-        draw = ImageDraw.Draw(img)
+        probe = ImageDraw.Draw(Image.new("RGB", (10, 10)))
         f_title = self._font(90, 52)
         f_num = self._font(90, 34)
         f_name = self._font(75, 28)
+        nl, nt, nr, nb = probe.textbbox((0, 0), "8", font=f_num)
+        row_h = (nb - nt) + 6
+        tile_h = TOP_PAD + row_h + TEXT_THUMB_GAP + THUMB_BOX + BOTTOM_PAD
+        width = PAD * 2 + COLS * TILE_W + (COLS - 1) * GAP
+        height = HEADER + rows * (tile_h + GAP) + PAD
+        img = Image.new("RGB", (width, height), BG)
+        draw = ImageDraw.Draw(img)
 
         draw.text((PAD, 22), title, font=f_title, fill=INK)
         draw.line([PAD, 96, width - PAD, 96], fill=BORDER, width=2)
@@ -89,10 +97,10 @@ class CardRenderer:
             col = index % cols
             row = index // cols
             x = PAD + col * (TILE_W + GAP)
-            y = HEADER + row * (TILE_H + GAP)
-            draw.rounded_rectangle([x, y, x + TILE_W, y + TILE_H], radius=18, fill=TILE, outline=BORDER, width=2)
+            y = HEADER + row * (tile_h + GAP)
+            draw.rounded_rectangle([x, y, x + TILE_W, y + tile_h], radius=18, fill=TILE, outline=BORDER, width=2)
             if card is None:
-                self._center_text(draw, (x, y, x + TILE_W, y + TILE_H), "空位", f_name, MUTED)
+                self._center_text(draw, (x, y, x + TILE_W, y + tile_h), "空位", f_name, MUTED)
                 continue
             # 序号与项目名作为一个整体水平居中，序号在项目名左侧
             name = str(card.get("name") or "")
@@ -105,7 +113,7 @@ class CardRenderer:
             gap = 10
             total_w = badge_w + gap + name_w
             gx = x + (TILE_W - total_w) // 2
-            top = y + 26
+            top = y + TOP_PAD
             draw.rounded_rectangle([gx, top, gx + badge_w, top + badge_h], radius=10, fill=ACCENT)
             self._center_text(
                 draw,
@@ -120,8 +128,8 @@ class CardRenderer:
                 font=f_name,
                 fill=INK,
             )
-            # 250x250 缩略图背景放在下半区
-            bx, by = x + (TILE_W - 250) // 2, y + 132
+            # 250x250 缩略图背景放在下半区，和文字间距与距上边框一致
+            bx, by = x + (TILE_W - THUMB_BOX) // 2, top + badge_h + TEXT_THUMB_GAP
             draw.rounded_rectangle([bx, by, bx + 250, by + 250], radius=16, fill=PH)
             thumb = card.get("thumb")
             if thumb:
