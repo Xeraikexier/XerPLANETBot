@@ -18,7 +18,7 @@ class GrilenShopService:
         keyword = str(keyword or "").strip()
         if not keyword:
             return {"ok": False, "error": "关键词为空"}
-        params = {"search": keyword, "page": 1, "limit": max(1, min(limit, 10))}
+        params = {"search": keyword, "page": 1, "limit": max(limit * 4, 20)}
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
             "Accept": "application/json",
@@ -36,10 +36,15 @@ class GrilenShopService:
         items = data.get("items") or []
         pagination = data.get("pagination") or {}
         rows = []
+        seen: set[str] = set()
         for item in items:
+            name = str(item.get("item_name") or "").strip()
+            if not name or name in seen:
+                continue
+            seen.add(name)
             rows.append(
                 {
-                    "name": str(item.get("item_name") or "").strip(),
+                    "name": name,
                     "code": str(item.get("star_code") or "").strip(),
                     "price": item.get("price") or item.get("catalog_price"),
                     "count": item.get("item_count"),
@@ -47,6 +52,8 @@ class GrilenShopService:
                     "status": str(item.get("status") or "").strip(),
                 }
             )
+            if len(rows) >= limit:
+                break
         try:
             total = int(pagination.get("total") or 0)
         except (TypeError, ValueError):

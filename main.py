@@ -30,6 +30,8 @@ from .services.neighbors import NeighborService
 from .services.news import KV_SUBS, NewsService
 from .services.signin import KV_BINDINGS, SigninService
 from .services.star_order import StarOrderService
+from .services.card_render import CardRenderer
+from .services.xbgd_catalog import XbgdCatalogService
 
 
 def _log_action(plugin_label: str):
@@ -135,6 +137,9 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 星订单播报 on|off|status　整点播报星订单刷新（02:00~06:00 静默，管理员）
 /pl 格连商店 <道具名>　搜索格连商店的星空码与价格（也认 /pl 格连、/pl 商店）
 /pl 格连 目录　格连商店分项目录图；/pl 格连 分项 <分项名> 看最近 10 件
+/pl 格连 加入收藏 <关键词>　搜图鉴并列出候选；/pl 格连 收藏选择 <编号> 确认
+/pl 格连 收藏列表　查看自己的收藏；/pl 格连 移除收藏 <编号或名字>
+/pl 图鉴 更新　重拉图鉴缓存（管理员）；/pl 图鉴 预下载　下载全部缩略图（管理员）
 /pl test at <QQ号>　测试 @ 是否能真的提醒（管理员）
 
 格连市场
@@ -180,7 +185,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.6.26",
+    "1.7.0",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -195,6 +200,8 @@ class PlanetBot(Star):
         self.market = MarketService(self)
         self.star_order = StarOrderService(self)
         self.grilen_shop = GrilenShopService(self)
+        self.xbgd = XbgdCatalogService(self)
+        self.cards = CardRenderer(self)
         self._loop_task: asyncio.Task[None] | None = None
         self._instance_id = f"{id(self)}-{int(time.time())}"
         self._generation = f"{self._instance_id}-{time.time_ns()}"
@@ -442,6 +449,14 @@ class PlanetBot(Star):
                 yield event.plain_result(result)
             return
 
+        if action == "图鉴" or action.startswith("图鉴"):
+            sub = (action[2:].strip() + " " + argument).strip()
+            if not event.is_admin():
+                yield event.plain_result("❌ 图鉴更新指令仅管理员可用。")
+                return
+            yield event.plain_result(await self._catalog_admin(sub))
+            return
+
         if action.startswith("格连") or action.startswith("商店"):
             keyword = argument.strip()
             for prefix in ("格连商店", "格连", "商店"):
@@ -457,14 +472,41 @@ class PlanetBot(Star):
                 else:
                     yield event.plain_result("ℹ️ 还没有生成分项目录图。")
                 return
+            if keyword.startswith("加入收藏"):
+                text, image = await self._fav_add(event, keyword[4:].strip())
+                if image:
+                    yield event.image_result(str(image))
+                yield event.plain_result(text)
+                return
+            if keyword.startswith(("收藏选择", "选择收藏")):
+                text, image = await self._fav_pick(event, keyword[4:].strip())
+                if image:
+                    yield event.image_result(str(image))
+                yield event.plain_result(text)
+                return
+            if keyword == "收藏列表":
+                text, image = await self._fav_list(event)
+                if image:
+                    yield event.image_result(str(image))
+                yield event.plain_result(text)
+                return
+            if keyword.startswith("移除收藏"):
+                yield event.plain_result(await self._fav_remove(event, keyword[4:].strip()))
+                return
             if keyword.startswith("分项"):
                 type_name = keyword[2:].strip()
                 if not type_name:
                     yield event.plain_result("用法：/pl 格连 分项 分项名，比如 /pl 格连 分项 单人椅")
                     return
-                yield event.plain_result(await self._grilen_type(type_name))
+                text, image = await self._grilen_type(type_name)
+                if image:
+                    yield event.image_result(str(image))
+                yield event.plain_result(text)
                 return
-            yield event.plain_result(await self._grilen_search(keyword))
+            text, image = await self._grilen_search(event, keyword)
+            if image:
+                yield event.image_result(str(image))
+            yield event.plain_result(text)
             return
 
         if action in {"星订单播报", "星订单"}:
@@ -773,13 +815,30 @@ class PlanetBot(Star):
             component = At(qq=qq)
         return [Plain("测试 @："), component, Plain(" 收到请回我一声~")]
 
-    async def _grilen_type(self, type_name: str) -> str:
+    async def _thumb_cards(self, items: list[dict[str, Any]], limit: int = 20) -> list[dict[str, Any]]:
+        cards: list[dict[str, Any]] = []
+        try:
+            await self.xbgd.ensure_catalog()
+        except Exception:
+            logger.warning("图鉴缓存不可用，缩略图跳过", exc_info=True)
+            return cards
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+            for index, item in enumerate(items[:limit], start=1):
+                thumb = None
+                try:
+                    thumb = await self.xbgd.ensure_thumb(item, client)
+                except Exception:
+                    logger.debug("缩略图获取失败：%s", item.get("name"), exc_info=True)
+                cards.append({"no": index, "name": str(item.get("name") or ""), "thumb": thumb})
+        return cards
+
+    async def _grilen_type(self, type_name: str) -> tuple[str, Any]:
         result = await self.grilen_shop.list_by_type(type_name, limit=10)
         if not result.get("ok"):
-            return f"❌ 搜索失败：{result.get('error') or '未知错误'}"
+            return f"❌ 搜索失败：{result.get('error') or '未知错误'}", None
         rows = result.get("rows") or []
         if not rows:
-            return f"🔍 没找到「{type_name}」分项的商品，检查下分项名？发 /pl 格连 目录 看全部。"
+            return f"🔍 没找到「{type_name}」分项的商品，检查下分项名？发 /pl 格连 目录 看全部。", None
         lines = [f"🏷️ 格连商店「{type_name}」最近 {len(rows)} 件"]
         for index, row in enumerate(rows, start=1):
             bits = [row["name"]]
@@ -791,22 +850,32 @@ class PlanetBot(Star):
             if row.get("author"):
                 tail += f" · {row['author']}"
             lines.append(f"{index}. " + " ".join(bits) + f"\n   {tail}")
-        return "\n".join(lines)
+        items = []
+        for row in rows:
+            item = self.xbgd.find_by_name(row["name"])
+            if item:
+                items.append(item)
+        image = None
+        if items:
+            cards = await self._thumb_cards(items)
+            if cards:
+                image = self.cards.render(f"格连商店 · {type_name}", cards)
+        return "\n".join(lines), image
 
-    async def _grilen_search(self, argument: str) -> str:
+    async def _grilen_search(self, event: AstrMessageEvent, argument: str) -> tuple[str, Any]:
         keyword = argument.strip()
         if not keyword:
             return (
                 "🔍 格连商店搜索\n"
                 "用法：/pl 格连商店 道具名\n"
                 "例：/pl 格连商店 茄子种子"
-            )
+            ), None
         result = await self.grilen_shop.search(keyword, limit=5)
         if not result.get("ok"):
-            return f"❌ 搜索失败：{result.get('error') or '未知错误'}"
+            return f"❌ 搜索失败：{result.get('error') or '未知错误'}", None
         rows = result.get("rows") or []
         if not rows:
-            return f"🔍 格连商店里没找到「{keyword}」。"
+            return f"🔍 格连商店里没找到「{keyword}」。", None
         lines = [f"🔍 格连商店「{keyword}」（共 {result.get('total') or 0} 条，显示前 {len(rows)} 条）"]
         for index, row in enumerate(rows, start=1):
             bits = [row["name"]]
@@ -818,7 +887,162 @@ class PlanetBot(Star):
             if row.get("author"):
                 tail += f" · {row['author']}"
             lines.append(f"{index}. " + " ".join(bits) + f"\n   {tail}")
-        return "\n".join(lines)
+        items = []
+        for row in rows:
+            item = self.xbgd.find_by_name(row["name"])
+            if item:
+                items.append(item)
+        image = None
+        if items:
+            cards = await self._thumb_cards(items)
+            if cards:
+                image = self.cards.render(f"格连商店 · {keyword}", cards)
+        return "\n".join(lines), image
+
+    # ------------------------------------------------------------ 收藏
+
+    @staticmethod
+    def _fav_scope(event: AstrMessageEvent) -> str:
+        return f"{event.get_group_id() or ''}:{event.get_sender_id()}"
+
+    async def _fav_for(self, scope: str) -> list[dict[str, Any]]:
+        data = await self.get_kv_data("grilen_favorites", {})
+        if not isinstance(data, dict):
+            return []
+        rows = data.get(scope) or []
+        return rows if isinstance(rows, list) else []
+
+    async def _fav_save(self, scope: str, rows: list[dict[str, Any]]) -> None:
+        data = await self.get_kv_data("grilen_favorites", {})
+        data = data if isinstance(data, dict) else {}
+        data[scope] = rows
+        await self.put_kv_data("grilen_favorites", data)
+
+    async def _fav_add(self, event: AstrMessageEvent, keyword: str) -> tuple[str, Any]:
+        if not event.get_group_id():
+            return "❌ 收藏只能在群里用哦。", None
+        if not keyword:
+            return "用法：/pl 格连 加入收藏 物品名或关键词", None
+        try:
+            await self.xbgd.ensure_catalog()
+        except Exception:
+            logger.warning("图鉴数据拉取失败", exc_info=True)
+            return "❌ 图鉴数据还没准备好，先让管理员发 /pl 图鉴 更新。", None
+        matches = self.xbgd.search(keyword, limit=10)
+        if not matches:
+            return f"🔍 图鉴里没找到「{keyword}」，换个关键词试试。", None
+        if len(matches) == 1:
+            item = matches[0]
+            scope = self._fav_scope(event)
+            rows = await self._fav_for(scope)
+            if any(str(r.get("id")) == str(item.get("id")) for r in rows):
+                return f"⭐ 「{item.get('name')}」已经在你的收藏里了。", None
+            rows.append({"id": str(item.get("id")), "name": str(item.get("name"))})
+            await self._fav_save(scope, rows)
+            cards = await self._thumb_cards([item])
+            image = self.cards.render("已加入收藏", cards) if cards else None
+            return f"⭐ 已收藏「{item.get('name')}」，当前收藏 {len(rows)} 件。", image
+        pending = await self.get_kv_data("grilen_pending", {})
+        pending = pending if isinstance(pending, dict) else {}
+        pending[self._fav_scope(event)] = [str(it.get("id")) for it in matches]
+        await self.put_kv_data("grilen_pending", pending)
+        lines = [f"🔍 图鉴里找到 {len(matches)} 个「{keyword}」："]
+        for index, item in enumerate(matches, start=1):
+            lines.append(f"{index}. {item.get('name')}（{self.xbgd.category_label(str(item.get('categoryCode')))}）")
+        lines.append("发 /pl 格连 收藏选择 <编号> 来选一个。")
+        cards = await self._thumb_cards(matches)
+        image = self.cards.render(f"选择收藏 · {keyword}", cards) if cards else None
+        return "\n".join(lines), image
+
+    async def _fav_pick(self, event: AstrMessageEvent, arg: str) -> tuple[str, Any]:
+        if not arg.strip().isdigit():
+            return "用法：/pl 格连 收藏选择 <编号>", None
+        index = int(arg.strip())
+        scope = self._fav_scope(event)
+        pending = await self.get_kv_data("grilen_pending", {})
+        ids = (pending.get(scope) if isinstance(pending, dict) else None) or []
+        if not 1 <= index <= len(ids):
+            return "❌ 编号不在候选列表里，重新发一次 /pl 格连 加入收藏 关键词。", None
+        item = self.xbgd.item_by_id(ids[index - 1])
+        if not item:
+            return "❌ 找不到这个物品，可能图鉴更新了，重新搜一次吧。", None
+        rows = await self._fav_for(scope)
+        if not any(str(r.get("id")) == str(item.get("id")) for r in rows):
+            rows.append({"id": str(item.get("id")), "name": str(item.get("name"))})
+            await self._fav_save(scope, rows)
+        pending.pop(scope, None)
+        await self.put_kv_data("grilen_pending", pending)
+        cards = await self._thumb_cards([item])
+        image = self.cards.render("已加入收藏", cards) if cards else None
+        return f"⭐ 已收藏「{item.get('name')}」，当前收藏 {len(rows)} 件。", image
+
+    async def _fav_list(self, event: AstrMessageEvent) -> tuple[str, Any]:
+        if not event.get_group_id():
+            return "❌ 收藏只能在群里用哦。", None
+        rows = await self._fav_for(self._fav_scope(event))
+        if not rows:
+            return "⭐ 你还没有收藏，发 /pl 格连 加入收藏 关键词 试试。", None
+        lines = [f"⭐ 我的收藏（共 {len(rows)} 件）"]
+        items = []
+        for index, row in enumerate(rows, start=1):
+            lines.append(f"{index}. {row.get('name')}")
+            item = self.xbgd.item_by_id(row.get("id"))
+            if item:
+                items.append({"id": row.get("id"), "name": row.get("name"), "imageUrl": item.get("imageUrl")})
+        cards = await self._thumb_cards(items, limit=30)
+        for index, card in enumerate(cards, start=1):
+            card["no"] = index
+        image = self.cards.render("我的收藏", cards) if cards else None
+        return "\n".join(lines), image
+
+    async def _fav_remove(self, event: AstrMessageEvent, arg: str) -> str:
+        if not event.get_group_id():
+            return "❌ 收藏只能在群里用哦。"
+        scope = self._fav_scope(event)
+        rows = await self._fav_for(scope)
+        if not rows:
+            return "⭐ 你还没有收藏呢。"
+        arg = arg.strip()
+        if not arg:
+            return "用法：/pl 格连 移除收藏 <编号或名字>"
+        if arg.isdigit():
+            index = int(arg)
+            if not 1 <= index <= len(rows):
+                return f"❌ 编号超出范围，你当前有 {len(rows)} 件收藏。"
+            removed = rows.pop(index - 1)
+        else:
+            matches = [r for r in rows if arg.casefold() in str(r.get("name") or "").casefold()]
+            if not matches:
+                return f"🔍 收藏里没有「{arg}」。"
+            removed = matches[0]
+            rows.remove(removed)
+        await self._fav_save(scope, rows)
+        return f"🗑️ 已移除「{removed.get('name')}」，还剩 {len(rows)} 件收藏。"
+
+    async def _catalog_admin(self, sub: str) -> str:
+        sub = sub.strip()
+        if sub in {"更新", "更新图鉴", "同步"}:
+            try:
+                catalog, changed = await self.xbgd.ensure_catalog(force=True)
+            except Exception as exc:
+                logger.warning("图鉴更新失败：%s", exc, exc_info=True)
+                return f"❌ 图鉴更新失败：{exc}"
+            if changed:
+                return (
+                    f"✅ 图鉴已更新：版本 {catalog.get('revision')}，共 {len(catalog.get('items') or [])} 条。"
+                )
+            return f"ℹ️ 图鉴已是最新：版本 {catalog.get('revision')}。"
+        if sub in {"预下载", "预下载缩略图"}:
+            try:
+                await self.xbgd.ensure_catalog()
+            except Exception as exc:
+                return f"❌ 图鉴还没缓存，先发 /pl 图鉴 更新（{exc}）。"
+            stats = await self.xbgd.preload_thumbs()
+            return (
+                f"✅ 缩略图预下载完成：共 {stats['total']} 张，"
+                f"新增 {stats['done']}、跳过 {stats['skipped']}、失败 {stats['failed']}。"
+            )
+        return "用法：/pl 图鉴 更新　/pl 图鉴 预下载（仅管理员）"
 
     async def _star_order_switch(self, event: AstrMessageEvent, argument: str) -> str:
         gid = self._lottery_gid(event)
@@ -1499,6 +1723,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
