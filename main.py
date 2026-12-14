@@ -137,7 +137,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 星订单播报 on|off|status　整点播报星订单刷新（02:00~06:00 静默，管理员）
 /pl 格连商店 <道具名>　搜索格连商店的星空码与价格（也认 /pl 格连、/pl 商店）
 /pl 格连 目录　格连商店分项目录图；/pl 格连 分项 <分项名> 看最近 10 件
-/pl 格连 加入收藏 <关键词>　搜图鉴并列出候选；/pl 格连 收藏选择 <编号> 确认
+/pl 格连 加入收藏 <关键词>　搜图鉴并列出候选；/pl 格连 收藏选择 <编号> 确认；/pl 格连 全部加入收藏　一次加入全部候选
 /pl 格连 收藏列表　查看自己的收藏；/pl 格连 移除收藏 <编号或名字>
 /pl 图鉴 更新　重拉图鉴缓存（管理员）；/pl 图鉴 预下载　下载全部缩略图（管理员）
 /pl test at <QQ号>　测试 @ 是否能真的提醒（管理员）
@@ -185,7 +185,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.7.5",
+    "1.7.6",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -474,6 +474,10 @@ class PlanetBot(Star):
                 return
             if keyword.startswith("加入收藏"):
                 text, image = await self._fav_add(event, keyword[4:].strip())
+                yield self._image_text_result(event, image, text)
+                return
+            if keyword in {"全部加入收藏", "全部加入", "收藏全部", "全部收藏"}:
+                text, image = await self._fav_add_all(event)
                 yield self._image_text_result(event, image, text)
                 return
             if keyword.startswith(("收藏选择", "选择收藏")):
@@ -959,6 +963,44 @@ class PlanetBot(Star):
         cards = await self._thumb_cards(matches)
         image = self.cards.render(f"选择收藏 · {keyword}", cards) if cards else None
         return "\n".join(lines), image
+
+    async def _fav_add_all(self, event: AstrMessageEvent) -> tuple[str, Any]:
+        if not event.get_group_id():
+            return "❌ 收藏只能在群里用哦。", None
+        scope = self._fav_scope(event)
+        pending = await self.get_kv_data("grilen_pending", {})
+        ids = (pending.get(scope) if isinstance(pending, dict) else None) or []
+        if not ids:
+            return "❌ 没有可加入的候选，先发 /pl 格连 加入收藏 关键词。", None
+        rows = await self._fav_for(scope)
+        added = skipped = full = 0
+        items = []
+        for item_id in ids:
+            item = self.xbgd.item_by_id(item_id)
+            if not item:
+                continue
+            if any(str(r.get("id")) == str(item.get("id")) for r in rows):
+                skipped += 1
+                continue
+            if len(rows) >= 10:
+                full += 1
+                continue
+            rows.append({"id": str(item.get("id")), "name": str(item.get("name"))})
+            items.append(item)
+            added += 1
+        await self._fav_save(scope, rows)
+        if isinstance(pending, dict):
+            pending.pop(scope, None)
+            await self.put_kv_data("grilen_pending", pending)
+        cards = await self._thumb_cards(items, limit=10)
+        image = self.cards.render("已加入收藏", cards) if cards else None
+        return (
+            f"⭐ 已加入收藏 {added} 件"
+            + (f"，跳过重复 {skipped} 件" if skipped else "")
+            + (f"，超出上限未加 {full} 件" if full else "")
+            + f"，当前收藏 {len(rows)} 件。",
+            image,
+        )
 
     async def _fav_pick(self, event: AstrMessageEvent, arg: str) -> tuple[str, Any]:
         if not arg.strip().isdigit():
@@ -1756,6 +1798,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
