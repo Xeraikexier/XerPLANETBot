@@ -185,7 +185,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.7.4",
+    "1.7.5",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -941,6 +941,8 @@ class PlanetBot(Star):
             rows = await self._fav_for(scope)
             if any(str(r.get("id")) == str(item.get("id")) for r in rows):
                 return f"⭐ 「{item.get('name')}」已经在你的收藏里了。", None
+            if len(rows) >= 10:
+                return "⭐ 收藏已经满 10 件了，先用 /pl 格连 移除收藏 清掉几件吧。", None
             rows.append({"id": str(item.get("id")), "name": str(item.get("name"))})
             await self._fav_save(scope, rows)
             cards = await self._thumb_cards([item])
@@ -972,6 +974,8 @@ class PlanetBot(Star):
             return "❌ 找不到这个物品，可能图鉴更新了，重新搜一次吧。", None
         rows = await self._fav_for(scope)
         if not any(str(r.get("id")) == str(item.get("id")) for r in rows):
+            if len(rows) >= 10:
+                return "⭐ 收藏已经满 10 件了，先用 /pl 格连 移除收藏 清掉几件吧。", None
             rows.append({"id": str(item.get("id")), "name": str(item.get("name"))})
             await self._fav_save(scope, rows)
         pending.pop(scope, None)
@@ -986,17 +990,42 @@ class PlanetBot(Star):
         rows = await self._fav_for(self._fav_scope(event))
         if not rows:
             return "⭐ 你还没有收藏，发 /pl 格连 加入收藏 关键词 试试。", None
-        lines = [f"⭐ 我的收藏（共 {len(rows)} 件）"]
+        lines = [f"⭐ 我的收藏（共 {len(rows)} 件，自动查询格连商店在售）"]
         items = []
         for index, row in enumerate(rows, start=1):
-            lines.append(f"{index}. {row.get('name')}")
+            name = str(row.get("name") or "")
             item = self.xbgd.item_by_id(row.get("id"))
+            label = ""
             if item:
-                items.append({"id": row.get("id"), "name": row.get("name"), "imageUrl": item.get("imageUrl")})
-        cards = await self._thumb_cards(items, limit=30)
+                cat = self.xbgd.category_label(str(item.get("categoryCode") or ""))
+                sub = str(item.get("subcategoryCode") or "")
+                label = f"（{cat}）" if cat else ""
+                items.append({"id": row.get("id"), "name": name, "imageUrl": item.get("imageUrl")})
+            lines.append(f"{index}. {name}{label}")
+            try:
+                result = await self.grilen_shop.search(name, limit=3)
+                sale_rows = (result.get("rows") or []) if result.get("ok") else []
+            except Exception:
+                sale_rows = []
+            if not sale_rows:
+                lines.append("   暂无在售")
+                continue
+            for sale in sale_rows:
+                bits = [sale["name"]]
+                if sale.get("count"):
+                    bits.append(f"×{sale['count']}")
+                if sale.get("price"):
+                    bits.append(f"{sale['price']} 碎钱")
+                tail = f"星空码 {sale.get('code')}"
+                if sale.get("author"):
+                    tail += f" · {sale['author']}"
+                lines.append("   " + " ".join(bits) + f"｜{tail}")
+        if len(rows) >= 10:
+            lines.append("（收藏已满 10 件，新增前先移除几件）")
+        cards = await self._thumb_cards(items, limit=10)
         for index, card in enumerate(cards, start=1):
             card["no"] = index
-        image = self.cards.render("我的收藏", cards) if cards else None
+        image = self.cards.render("我的收藏", cards, rows=2) if cards else None
         return "\n".join(lines), image
 
     async def _fav_remove(self, event: AstrMessageEvent, arg: str) -> str:
@@ -1727,6 +1756,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 

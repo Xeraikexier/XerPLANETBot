@@ -74,10 +74,12 @@ class CardRenderer:
             fill=fill,
         )
 
-    def render(self, title: str, cards: list[dict[str, Any]], cols: int = COLS) -> Path:
+    def render(self, title: str, cards: list[dict[str, Any]], rows: int | None = None) -> Path:
         cols = COLS
-        slots = list(cards[: cols * 4]) + [None] * max(0, COLS - len(cards))
-        rows = (len(slots) + cols - 1) // cols
+        if rows is None:
+            rows = max(1, min(4, (len(cards) + cols - 1) // cols))
+        capacity = cols * rows
+        slots = list(cards[:capacity]) + [None] * max(0, capacity - len(cards))
         probe = ImageDraw.Draw(Image.new("RGB", (10, 10)))
         f_title = self._font(90, 52)
         f_num = self._font(90, 34)
