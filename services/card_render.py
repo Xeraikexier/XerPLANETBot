@@ -1,7 +1,8 @@
-"""格连/图鉴卡片预览图渲染。"""
+"""格连/图鉴卡片预览图渲染（5 格固定、元隆黑字体、序号在上、缩略图在下）。"""
 
 from __future__ import annotations
 
+import glob
 import hashlib
 import time
 from pathlib import Path
@@ -9,27 +10,34 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
-FONT_CANDIDATES = [
-    r"C:\Windows\Fonts\msyhbd.ttc",
-    r"C:\Windows\Fonts\msyh.ttc",
-    r"C:\Windows\Fonts\simhei.ttf",
-]
-
+FONT_DIR = Path(r"C:\Windows\Fonts")
 BG = (250, 246, 236)
 TILE = (255, 252, 245)
 INK = (48, 44, 36)
 MUTED = (120, 110, 92)
 ACCENT = (176, 138, 72)
 BORDER = (224, 216, 198)
+PH = (240, 234, 220)
+
+COLS = 5
+TILE_W, TILE_H = 300, 400
+GAP = 16
+PAD = 28
+HEADER = 118
 
 
-def _font(size: int) -> ImageFont.FreeTypeFont:
-    for path in FONT_CANDIDATES:
-        try:
-            return ImageFont.truetype(path, size)
-        except Exception:
-            continue
-    return ImageFont.load_default()
+def _find_font(weight: int, fallback: list[str]) -> Path | None:
+    patterns = [f"*元隆*{weight}.ttf", f"*元隆*{weight}*.ttf", f"*{weight}.ttf"]
+    for pattern in patterns:
+        for path in glob.glob(str(FONT_DIR / pattern)):
+            p = Path(path)
+            if "元隆" in p.name or p.name.startswith("hyylh"):
+                return p
+    for item in fallback:
+        p = Path(item)
+        if p.exists():
+            return p
+    return None
 
 
 class CardRenderer:
@@ -42,105 +50,82 @@ class CardRenderer:
         path.mkdir(parents=True, exist_ok=True)
         return path
 
-    def render(
-        self,
-        title: str,
-        cards: list[dict[str, Any]],
-        cols: int = 5,
-        tile_w: int = 230,
-        tile_h: int = 220,
-        thumb: int = 150,
-    ) -> Path:
-        """cards: [{no, name, thumb(Path|None)}] → PNG 路径。"""
+    def _font(self, weight: int, size: int) -> ImageFont.FreeTypeFont:
+        path = _find_font(weight, [r"C:\Windows\Fonts\msyhbd.ttc", r"C:\Windows\Fonts\msyh.ttc"])
+        try:
+            if path:
+                return ImageFont.truetype(str(path), size)
+        except Exception:
+            pass
+        return ImageFont.load_default()
 
-        if not cards:
-            cols = 1
-            rows = 1
-        else:
-            cols = max(1, min(cols, len(cards)))
-            rows = (len(cards) + cols - 1) // cols
-        pad = 24
-        head = 76
-        width = pad * 2 + cols * tile_w + (cols - 1) * 12
-        height = head + rows * (tile_h + 12) + pad
+    @staticmethod
+    def _center_text(draw, box, text, font, fill):
+        x0, y0, x1, y1 = box
+        l, t, r, b = draw.textbbox((0, 0), text, font=font)
+        draw.text(
+            (x0 + (x1 - x0 - (r - l)) / 2 - l, y0 + (y1 - y0 - (b - t)) / 2 - t),
+            text,
+            font=font,
+            fill=fill,
+        )
+
+    def render(self, title: str, cards: list[dict[str, Any]], cols: int = COLS) -> Path:
+        cols = COLS
+        slots = list(cards[: cols * 4]) + [None] * max(0, COLS - len(cards))
+        rows = (len(slots) + cols - 1) // cols
+        width = PAD * 2 + COLS * TILE_W + (COLS - 1) * GAP
+        height = HEADER + rows * (TILE_H + GAP) + PAD
         img = Image.new("RGB", (width, height), BG)
         draw = ImageDraw.Draw(img)
-        title_font = _font(40)
-        name_font = _font(22)
-        num_font = _font(24)
-        draw.text((pad, 18), title, font=title_font, fill=INK)
-        draw.line([pad, head - 14, width - pad, head - 14], fill=BORDER, width=2)
+        f_title = self._font(90, 52)
+        f_num = self._font(90, 34)
+        f_name = self._font(75, 28)
 
-        for index, card in enumerate(cards):
+        draw.text((PAD, 22), title, font=f_title, fill=INK)
+        draw.line([PAD, 96, width - PAD, 96], fill=BORDER, width=2)
+
+        for index, card in enumerate(slots):
             col = index % cols
             row = index // cols
-            x = pad + col * (tile_w + 12)
-            y = head + row * (tile_h + 12)
-            draw.rounded_rectangle(
-                [x, y, x + tile_w, y + tile_h],
-                radius=14,
-                fill=TILE,
-                outline=BORDER,
-                width=2,
-            )
-            no = card.get("no")
-            if no is not None:
-                badge = f"{no}"
-                draw.rounded_rectangle(
-                    [x + 8, y + 8, x + 46, y + 40], radius=10, fill=ACCENT
-                )
-                draw.text((x + 16, y + 10), badge, font=num_font, fill=(255, 255, 255))
-            thumb_path = card.get("thumb")
-            box_x = x + (tile_w - thumb) // 2
-            box_y = y + 14
-            if thumb_path:
+            x = PAD + col * (TILE_W + GAP)
+            y = HEADER + row * (TILE_H + GAP)
+            draw.rounded_rectangle([x, y, x + TILE_W, y + TILE_H], radius=18, fill=TILE, outline=BORDER, width=2)
+            if card is None:
+                self._center_text(draw, (x, y, x + TILE_W, y + TILE_H), "空位", f_name, MUTED)
+                continue
+            # 序号在顶部居中
+            badge = 52
+            nbx = x + (TILE_W - badge) // 2
+            nby = y + 18
+            draw.rounded_rectangle([nbx, nby, nbx + badge, nby + badge], radius=14, fill=ACCENT)
+            self._center_text(draw, (nbx, nby, nbx + badge, nby + badge), str(card.get("no", index + 1)), f_num, (255, 255, 255))
+            # 项目名在序号下方居中
+            name = str(card.get("name") or "")
+            l, t, r, b = draw.textbbox((0, 0), name, font=f_name)
+            draw.text((x + (TILE_W - (r - l)) / 2 - l, y + 80), name, font=f_name, fill=INK)
+            # 250x250 缩略图背景放在下半区
+            bx, by = x + (TILE_W - 250) // 2, y + 132
+            draw.rounded_rectangle([bx, by, bx + 250, by + 250], radius=16, fill=PH)
+            thumb = card.get("thumb")
+            if thumb:
                 try:
-                    with Image.open(thumb_path) as raw:
+                    with Image.open(thumb) as raw:
                         image = raw.convert("RGBA")
-                        image.thumbnail((thumb, thumb))
+                        image.thumbnail((200, 200))
                         img.paste(
                             image,
-                            (box_x + (thumb - image.width) // 2, box_y + (thumb - image.height) // 2),
+                            (bx + (250 - image.width) // 2, by + (250 - image.height) // 2),
                             image,
                         )
                 except Exception:
                     pass
-            if not thumb_path or not Path(thumb_path).exists():
-                draw.rounded_rectangle(
-                    [box_x, box_y, box_x + thumb, box_y + thumb],
-                    radius=12,
-                    outline=BORDER,
-                    width=2,
-                )
-                draw.text((box_x + 36, box_y + 56), "无图", font=name_font, fill=MUTED)
-            name = str(card.get("name") or "")
-            self._draw_name(draw, name, x + 10, y + 14 + thumb, tile_w - 20, name_font)
         return self._save(img)
-
-    @staticmethod
-    def _draw_name(draw, name, x, y, max_w, font):
-        lines = []
-        text = ""
-        for ch in name:
-            if draw.textlength(text + ch, font=font) > max_w:
-                lines.append(text)
-                text = ch
-                if len(lines) == 2:
-                    break
-            else:
-                text += ch
-        if text and len(lines) < 2:
-            lines.append(text)
-        if lines and len(lines) == 2 and len("".join(lines)) < len(name):
-            lines[-1] = lines[-1][:-1] + "…"
-        for i, line in enumerate(lines):
-            draw.text((x, y + i * 28), line, font=font, fill=INK)
 
     def _save(self, img: Image.Image) -> Path:
         key = hashlib.sha1(f"{time.time_ns()}".encode()).hexdigest()[:12]
         path = self.out_dir / f"card-{key}.png"
         img.save(path, optimize=True)
-        # 清理一天前生成的临时卡片
         cutoff = time.time() - 86400
         for old in self.out_dir.glob("card-*.png"):
             try:

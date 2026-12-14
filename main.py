@@ -185,7 +185,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.7.1",
+    "1.7.2",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -474,21 +474,15 @@ class PlanetBot(Star):
                 return
             if keyword.startswith("加入收藏"):
                 text, image = await self._fav_add(event, keyword[4:].strip())
-                if image:
-                    yield event.image_result(str(image))
-                yield event.plain_result(text)
+                yield self._image_text_result(event, image, text)
                 return
             if keyword.startswith(("收藏选择", "选择收藏")):
                 text, image = await self._fav_pick(event, keyword[4:].strip())
-                if image:
-                    yield event.image_result(str(image))
-                yield event.plain_result(text)
+                yield self._image_text_result(event, image, text)
                 return
             if keyword == "收藏列表":
                 text, image = await self._fav_list(event)
-                if image:
-                    yield event.image_result(str(image))
-                yield event.plain_result(text)
+                yield self._image_text_result(event, image, text)
                 return
             if keyword.startswith("移除收藏"):
                 yield event.plain_result(await self._fav_remove(event, keyword[4:].strip()))
@@ -499,14 +493,10 @@ class PlanetBot(Star):
                     yield event.plain_result("用法：/pl 格连 分项 分项名，比如 /pl 格连 分项 单人椅")
                     return
                 text, image = await self._grilen_type(type_name)
-                if image:
-                    yield event.image_result(str(image))
-                yield event.plain_result(text)
+                yield self._image_text_result(event, image, text)
                 return
             text, image = await self._grilen_search(event, keyword)
-            if image:
-                yield event.image_result(str(image))
-            yield event.plain_result(text)
+            yield self._image_text_result(event, image, text)
             return
 
         if action in {"星订单播报", "星订单"}:
@@ -815,6 +805,25 @@ class PlanetBot(Star):
             component = At(qq=qq)
         return [Plain("测试 @："), component, Plain(" 收到请回我一声~")]
 
+    async def _cards_for_names(self, names: list[str], limit: int = 20) -> list[dict[str, Any]]:
+        cards: list[dict[str, Any]] = []
+        try:
+            await self.xbgd.ensure_catalog()
+        except Exception:
+            logger.warning("图鉴缓存不可用，缩略图跳过", exc_info=True)
+            return cards
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+            for index, name in enumerate(names[:limit], start=1):
+                item = self.xbgd.find_by_name(name)
+                thumb = None
+                if item:
+                    try:
+                        thumb = await self.xbgd.ensure_thumb(item, client)
+                    except Exception:
+                        logger.debug("缩略图获取失败：%s", item.get("name"), exc_info=True)
+                cards.append({"no": index, "name": name, "thumb": thumb})
+        return cards
+
     async def _thumb_cards(self, items: list[dict[str, Any]], limit: int = 20) -> list[dict[str, Any]]:
         cards: list[dict[str, Any]] = []
         try:
@@ -831,6 +840,15 @@ class PlanetBot(Star):
                     logger.debug("缩略图获取失败：%s", item.get("name"), exc_info=True)
                 cards.append({"no": index, "name": str(item.get("name") or ""), "thumb": thumb})
         return cards
+
+    @staticmethod
+    def _image_text_result(event: AstrMessageEvent, image: Any, text: str) -> Any:
+        parts = []
+        if image:
+            parts.append(Image.fromFileSystem(str(image)))
+        if text:
+            parts.append(Plain(("\n" if image else "") + text))
+        return event.chain_result(parts)
 
     async def _grilen_type(self, type_name: str) -> tuple[str, Any]:
         result = await self.grilen_shop.list_by_type(type_name, limit=10)
@@ -850,16 +868,9 @@ class PlanetBot(Star):
             if row.get("author"):
                 tail += f" · {row['author']}"
             lines.append(f"{index}. " + " ".join(bits) + f"\n   {tail}")
-        items = []
-        for row in rows:
-            item = self.xbgd.find_by_name(row["name"])
-            if item:
-                items.append(item)
-        image = None
-        if items:
-            cards = await self._thumb_cards(items)
-            if cards:
-                image = self.cards.render(f"格连商店 · {type_name}", cards)
+        names = [row["name"] for row in rows]
+        cards = await self._cards_for_names(names)
+        image = self.cards.render(f"格连商店 · {type_name}", cards) if cards else None
         return "\n".join(lines), image
 
     async def _grilen_search(self, event: AstrMessageEvent, argument: str) -> tuple[str, Any]:
@@ -887,16 +898,9 @@ class PlanetBot(Star):
             if row.get("author"):
                 tail += f" · {row['author']}"
             lines.append(f"{index}. " + " ".join(bits) + f"\n   {tail}")
-        items = []
-        for row in rows:
-            item = self.xbgd.find_by_name(row["name"])
-            if item:
-                items.append(item)
-        image = None
-        if items:
-            cards = await self._thumb_cards(items)
-            if cards:
-                image = self.cards.render(f"格连商店 · {keyword}", cards)
+        names = [row["name"] for row in rows]
+        cards = await self._cards_for_names(names)
+        image = self.cards.render(f"格连商店 · {keyword}", cards) if cards else None
         return "\n".join(lines), image
 
     # ------------------------------------------------------------ 收藏
@@ -1723,6 +1727,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 
