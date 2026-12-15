@@ -201,6 +201,16 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
 <div class="footer">XerPLANETBot · 星布谷地资讯</div>
 </div></body></html>"""
 
+    @staticmethod
+    def _valid_image(path: str) -> bool:
+        try:
+            raw = open(path, "rb").read(16)
+        except OSError:
+            return False
+        if len(raw) < 8:
+            return False
+        return raw[:3] == b"\xff\xd8\xff" or raw[:8] == b"\x89PNG\r\n\x1a\n"
+
     async def render(self, item: dict[str, Any]) -> str:
         template = self.build_html(item)
         return await self.plugin.html_render(
@@ -252,11 +262,18 @@ h1{{font-size:36px;line-height:1.45;margin:16px 0 8px;font-weight:900;color:#3E2
             has_body = bool(str(item.get("content") or "").strip())
             logger.info("资讯：开始渲染 %s（正文 %s）", item.get("id"), "有" if has_body else "空")
             if has_body or item.get("cover"):
-                try:
-                    image = await asyncio.wait_for(self.render(item), timeout=90)
-                    logger.info("资讯：渲染完成 %s -> %s", item.get("id"), image)
-                except Exception:
-                    logger.warning("资讯渲染失败：%s", item.get("id"), exc_info=True)
+                for attempt in (1, 2):
+                    try:
+                        image = await asyncio.wait_for(self.render(item), timeout=90)
+                    except Exception:
+                        logger.warning("资讯渲染失败：%s（第 %d 次）", item.get("id"), attempt, exc_info=True)
+                        image = ""
+                        continue
+                    if self._valid_image(image):
+                        logger.info("资讯：渲染完成 %s -> %s", item.get("id"), image)
+                        break
+                    logger.warning("资讯：渲染返回无效文件 %s（第 %d 次）", image, attempt)
+                    image = ""
             header = self.header_text(item)
             logger.info(
                 "资讯：推送 %s | %s | %s | %s",

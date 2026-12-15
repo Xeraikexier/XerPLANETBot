@@ -1,5 +1,12 @@
 # Changelog
 
+## Xver 1.7.7 - 2026-12-15
+
+### Fixed
+
+- 资讯渲染结果校验：html_render 返回的不是有效 jpg/png（如 21 字节的 "Internal Server Error"）时判为失败，重渲染一次，仍无效就只发文字。
+- 修复因发送无效图片导致 QQ 内核 `retcode 1200` 超时、整条资讯延迟 15 分钟的问题。
+
 ## Xver 1.7.6 - 2026-12-15
 
 ### Added
