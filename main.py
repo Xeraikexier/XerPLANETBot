@@ -137,6 +137,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 星订单播报 on|off|status　整点播报星订单刷新（02:00~06:00 静默，管理员）
 /pl 格连商店 <道具名>　搜索格连商店的星空码与价格（也认 /pl 格连、/pl 商店）
 /pl 格连 目录　格连商店分项目录图；/pl 格连 分项 <分项名> 看最近 10 件
+/pl 格连 刷新　按上一次搜索/分项换一批星空码（跳过已展示过的）
 /pl 格连 加入收藏 <关键词>　搜图鉴并列出候选；/pl 格连 收藏选择 <编号> 确认；/pl 格连 全部加入收藏　一次加入全部候选
 /pl 格连 收藏列表　查看自己的收藏；/pl 格连 移除收藏 <编号或名字>
 /pl 图鉴 更新　重拉图鉴缓存（管理员）；/pl 图鉴 预下载　下载全部缩略图（管理员）
@@ -185,7 +186,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.7.7",
+    "1.7.8",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -484,6 +485,10 @@ class PlanetBot(Star):
                 text, image = await self._fav_pick(event, keyword[4:].strip())
                 yield self._image_text_result(event, image, text)
                 return
+            if keyword in {"刷新", "换一家", "再换"}:
+                text, image = await self._grilen_refresh(event)
+                yield self._image_text_result(event, image, text)
+                return
             if keyword == "收藏列表":
                 text, image = await self._fav_list(event)
                 yield self._image_text_result(event, image, text)
@@ -496,7 +501,7 @@ class PlanetBot(Star):
                 if not type_name:
                     yield event.plain_result("用法：/pl 格连 分项 分项名，比如 /pl 格连 分项 单人椅")
                     return
-                text, image = await self._grilen_type(type_name)
+                text, image = await self._grilen_type(type_name, event)
                 yield self._image_text_result(event, image, text)
                 return
             text, image = await self._grilen_search(event, keyword)
@@ -854,13 +859,15 @@ class PlanetBot(Star):
             parts.append(Image.fromFileSystem(str(image)))
         return event.chain_result(parts)
 
-    async def _grilen_type(self, type_name: str) -> tuple[str, Any]:
+    async def _grilen_type(self, type_name: str, event: AstrMessageEvent | None = None) -> tuple[str, Any]:
         result = await self.grilen_shop.list_by_type(type_name, limit=10)
         if not result.get("ok"):
             return f"❌ 搜索失败：{result.get('error') or '未知错误'}", None
         rows = result.get("rows") or []
         if not rows:
             return f"🔍 没找到「{type_name}」分项的商品，检查下分项名？发 /pl 格连 目录 看全部。", None
+        if event is not None:
+            await self._save_refresh(event, "type", type_name, [row["code"] for row in rows])
         lines = [f"🏷️ 格连商店「{type_name}」最近 {len(rows)} 件"]
         for index, row in enumerate(rows, start=1):
             bits = [row["name"]]
@@ -905,9 +912,55 @@ class PlanetBot(Star):
         names = [row["name"] for row in rows]
         cards = await self._cards_for_names(names)
         image = self.cards.render(f"格连商店 · {keyword}", cards) if cards else None
+        await self._save_refresh(event, "search", keyword, [row["code"] for row in rows])
         return "\n".join(lines), image
 
-    # ------------------------------------------------------------ 收藏
+    async def _save_refresh(self, event: AstrMessageEvent, mode: str, keyword: str, codes: list[str]) -> None:
+        try:
+            scope = f"{event.get_group_id() or ''}:{event.get_sender_id()}"
+            data = await self.get_kv_data("grilen_refresh", {})
+            data = data if isinstance(data, dict) else {}
+            data[scope] = {"mode": mode, "keyword": keyword, "codes": [c for c in codes if c]}
+            await self.put_kv_data("grilen_refresh", data)
+        except Exception:
+            logger.debug("刷新状态保存失败", exc_info=True)
+
+    async def _grilen_refresh(self, event: AstrMessageEvent) -> tuple[str, Any]:
+        scope = f"{event.get_group_id() or ''}:{event.get_sender_id()}"
+        data = await self.get_kv_data("grilen_refresh", {})
+        state = data.get(scope) if isinstance(data, dict) else None
+        if not state or not state.get("keyword"):
+            return "❌ 还没有可以刷新的搜索，先发 /pl 格连 关键词 或 /pl 格连 分项 名称。", None
+        mode = str(state.get("mode") or "search")
+        keyword = str(state.get("keyword") or "")
+        excluded = {str(c) for c in state.get("codes") or [] if str(c)}
+        if mode == "type":
+            result = await self.grilen_shop.list_by_type(keyword, limit=10, exclude_codes=excluded)
+        else:
+            result = await self.grilen_shop.search(keyword, limit=5, exclude_codes=excluded)
+        if not result.get("ok"):
+            return f"❌ 搜索失败：{result.get('error') or '未知错误'}", None
+        rows = result.get("rows") or []
+        if not rows:
+            return f"❌ 「{keyword}」的星空码已经全部展示过了，没有别的可换。", None
+        merged = list(excluded) + [row["code"] for row in rows if row.get("code")]
+        data[scope] = {"mode": mode, "keyword": keyword, "codes": merged}
+        await self.put_kv_data("grilen_refresh", data)
+        lines = [f"🔄 已刷新「{keyword}」（跳过 {len(excluded)} 个旧星空码）"]
+        for index, row in enumerate(rows, start=1):
+            bits = [row["name"]]
+            if row.get("count"):
+                bits.append(f"×{row['count']}")
+            if row.get("price"):
+                bits.append(f"{row['price']} 碎钱")
+            tail = f"星空码 {row['code']}"
+            if row.get("author"):
+                tail += f" · {row['author']}"
+            lines.append(f"{index}. " + " ".join(bits) + f"\n   {tail}")
+        names = [row["name"] for row in rows]
+        cards = await self._cards_for_names(names)
+        image = self.cards.render(f"格连商店 · {keyword}", cards) if cards else None
+        return "\n".join(lines), image
 
     @staticmethod
     def _fav_scope(event: AstrMessageEvent) -> str:
@@ -1798,6 +1851,7 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
+
 
 
 

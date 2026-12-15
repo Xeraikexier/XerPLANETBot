@@ -14,11 +14,17 @@ class GrilenShopService:
     def __init__(self, plugin: Any) -> None:
         self.plugin = plugin
 
-    async def search(self, keyword: str, limit: int = 5) -> dict[str, Any]:
+    async def search(
+        self,
+        keyword: str,
+        limit: int = 5,
+        exclude_codes: set[str] | None = None,
+    ) -> dict[str, Any]:
         keyword = str(keyword or "").strip()
         if not keyword:
             return {"ok": False, "error": "关键词为空"}
-        params = {"search": keyword, "page": 1, "limit": max(limit * 4, 20)}
+        excluded = {str(c) for c in (exclude_codes or set()) if str(c)}
+        params = {"search": keyword, "page": 1, "limit": max(limit * 8, 40)}
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
             "Accept": "application/json",
@@ -39,13 +45,16 @@ class GrilenShopService:
         seen: set[str] = set()
         for item in items:
             name = str(item.get("item_name") or "").strip()
+            code = str(item.get("star_code") or "").strip()
             if not name or name in seen:
+                continue
+            if code and code in excluded:
                 continue
             seen.add(name)
             rows.append(
                 {
                     "name": name,
-                    "code": str(item.get("star_code") or "").strip(),
+                    "code": code,
                     "price": item.get("price") or item.get("catalog_price"),
                     "count": item.get("item_count"),
                     "author": str(item.get("author_name") or "").strip(),
@@ -60,9 +69,16 @@ class GrilenShopService:
             total = 0
         return {"ok": True, "rows": rows, "total": total}
 
-    async def list_by_type(self, type_name: str, limit: int = 10, max_pages: int = 30) -> dict[str, Any]:
+    async def list_by_type(
+        self,
+        type_name: str,
+        limit: int = 10,
+        max_pages: int = 30,
+        exclude_codes: set[str] | None = None,
+    ) -> dict[str, Any]:
         """按分项（catalog_item_type）翻页筛选最近的商品，按名称去重。"""
 
+        excluded = {str(c) for c in (exclude_codes or set()) if str(c)}
         type_name = str(type_name or "").strip()
         if not type_name:
             return {"ok": False, "error": "分项名为空"}
@@ -88,13 +104,16 @@ class GrilenShopService:
                         if str(item.get("catalog_item_type") or "").strip() != type_name:
                             continue
                         name = str(item.get("item_name") or "").strip()
+                        code = str(item.get("star_code") or "").strip()
                         if not name or name in seen:
+                            continue
+                        if code and code in excluded:
                             continue
                         seen.add(name)
                         rows.append(
                             {
                                 "name": name,
-                                "code": str(item.get("star_code") or "").strip(),
+                                "code": code,
                                 "price": item.get("price") or item.get("catalog_price"),
                                 "count": item.get("item_count"),
                                 "author": str(item.get("author_name") or "").strip(),
