@@ -1,4 +1,4 @@
-"""星空街市抽奖：每日报名、1~6 号分配与 21:00 群播报。"""
+"""星空街市抽奖：每日报名、1~6 号分配与 21:00 预组、21:08 截止提醒。"""
 
 from __future__ import annotations
 
@@ -13,6 +13,9 @@ CHINA_TZ = timezone(timedelta(hours=8))
 KV_STATE = "lottery_state"
 KV_AUTO = "lottery_auto"
 KV_UMO = "lottery_umo"
+START_TEXT = "星空街市抽奖已开始预组，请在10分钟内自行点击【去找好友】前往星空街市参与活动。"
+REMINDER_TEXT = "抽奖预组即将截止，即将单独邀请以上报名成员，抽奖将于21点10分准时开始。"
+REMINDER_MINUTES = 8
 
 
 class LotteryService:
@@ -73,10 +76,13 @@ class LotteryService:
                 "on": bool(state.get("on")) if isinstance(state, dict) else False,
                 "entries": entries,
                 "pushed": "",
+                "reminded": "",
             }
             states[gid] = state
             await self._save_states(states)
         state.setdefault("entries", [])
+        state.setdefault("pushed", "")
+        state.setdefault("reminded", "")
         return state
 
     # ------------------------------------------------------------ 编号
@@ -194,7 +200,7 @@ class LotteryService:
                     chain.chain.append(Plain(" "))
                 chain.chain.append(self._person_component(person))
             chain.chain.append(Plain("\n"))
-        chain.chain.append(Plain("集合啦！"))
+        chain.chain.append(Plain(START_TEXT))
         return chain
 
     def build_status_message(self, entries: list[dict[str, Any]]) -> list[Any]:
@@ -270,6 +276,22 @@ class LotteryService:
             return False
         return True
 
+    async def push_reminder(self, gid: str) -> bool:
+        """21:08 的预组截止单独播报，不带 @ 名单。"""
+
+        chain = MessageChain([Plain(REMINDER_TEXT)])
+        logger.info("抽奖预组提醒：准备发送 gid=%s", gid)
+        if await self._send_via_onebot(gid, chain):
+            logger.info("抽奖预组提醒：已发送(OneBot) gid=%s", gid)
+            return True
+        try:
+            await self.plugin.context.send_message(await self.umo_of(gid), chain)
+        except Exception:
+            logger.warning("抽奖预组提醒发送失败：%s", gid, exc_info=True)
+            return False
+        logger.info("抽奖预组提醒：已发送 gid=%s", gid)
+        return True
+
     async def _send_via_onebot(self, gid: str, chain: MessageChain) -> bool:
         """走 OneBot 原生段发群消息，保证 @ 真的能提醒到人。"""
 
@@ -312,6 +334,11 @@ class LotteryService:
         now = datetime.now(CHINA_TZ)
         if now.hour != hour or now.minute < minute:
             return
+        base = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        reminder_at = base + timedelta(minutes=REMINDER_MINUTES)
+        # 只在 21:08 这一分钟（及 21:09 的补发窗口）发截止提醒，
+        # 避免插件在 21:00 之后重载时把早就口头的提醒又发一遍。
+        reminder_due = reminder_at <= now < reminder_at + timedelta(minutes=2)
         states = await self._states()
         today = self._today()
         for gid in list(states.keys()):
@@ -319,13 +346,31 @@ class LotteryService:
             if not state.get("on"):
                 logger.info("抽奖播报：群 %s 开关未开，跳过", gid)
                 continue
-            if state.get("pushed") == today:
-                logger.info("抽奖播报：群 %s 今天已发过", gid)
-                continue
-            if await self.push_group(gid):
-                state["pushed"] = today
-                states[gid] = state
-                await self._save_states(states)
+            if state.get("pushed") != today:
+                if await self.push_group(gid):
+                    state["pushed"] = today
+                    states[gid] = state
+                    await self._save_states(states)
+                else:
+                    logger.warning("抽奖播报：群 %s 发送失败，稍后重试", gid)
+            else:
+                logger.info("抽奖播报：群 %s 今天的 21:00 播报已发过", gid)
+            if reminder_due and state.get("reminded") != today:
+                if state.get("pushed") != today:
+                    logger.warning("抽奖预组提醒：群 %s 的 21:00 播报尚未成功，暂不单独提醒", gid)
+                    continue
+                entries = state.get("entries") or []
+                if not entries:
+                    state["reminded"] = today
+                    states[gid] = state
+                    await self._save_states(states)
+                    continue
+                if await self.push_reminder(gid):
+                    state["reminded"] = today
+                    states[gid] = state
+                    await self._save_states(states)
+                else:
+                    logger.warning("抽奖预组提醒：群 %s 发送失败，稍后重试", gid)
 
     # ------------------------------------------------------------ 展示
 

@@ -1,4 +1,4 @@
-﻿"""XerPLANETBot · 星布谷地助手。"""
+"""XerPLANETBot · 星布谷地助手。"""
 
 from __future__ import annotations
 
@@ -186,7 +186,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.7.8",
+    "1.7.9",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -1208,7 +1208,7 @@ class PlanetBot(Star):
         if action in {"on", "开", "开启"}:
             await self.lottery.set_stats(gid, True)
             await self.lottery.set_umo(gid, event.unified_msg_origin)
-            return "✅ 已开启本群的抽奖播报，每天 21:00 发一条。"
+            return "✅ 已开启本群的抽奖播报，每天 21:00 发预组名单、21:08 发截止提醒。"
         if action in {"off", "关", "关闭"}:
             await self.lottery.set_stats(gid, False)
             return "✅ 已关闭本群的抽奖播报。"
@@ -1851,7 +1851,6 @@ class PlanetBot(Star):
             if path.exists():
                 return str(path)
         return ""
-
 
 
 
