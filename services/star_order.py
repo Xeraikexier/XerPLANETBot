@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from astrbot.api import logger
 from astrbot.api.event import MessageChain
-from astrbot.api.message_components import Plain
+from astrbot.api.message_components import Image, Plain
 
 CHINA_TZ = timezone(timedelta(hours=8))
 KV_ON = "star_order_on"
 KV_UMO = "star_order_umo"
 KV_LAST = "star_order_last"
+KV_POSTER_LAST = "star_order_poster_last"
+POSTER_PATH = Path(__file__).resolve().parent.parent / "images" / "跨年活动总览.png"
+POSTER_START = datetime(2026, 12, 31, 7, 0, tzinfo=CHINA_TZ)
+POSTER_END = datetime(2027, 1, 1, 2, 0, tzinfo=CHINA_TZ)
 
 SILENT_HOURS = {2, 3, 4, 5, 6}
 LOTTERY_SILENT_HOURS = {22, 23, 0, 1}
@@ -65,23 +70,52 @@ class StarOrderService:
             return
         stamp = now.strftime("%Y-%m-%d %H")
         with_lottery = now.hour not in LOTTERY_SILENT_HOURS
+        poster_due = POSTER_START <= now < POSTER_END
         states = await self._kv(KV_ON, {})
         lasts = await self._kv(KV_LAST, {})
+        poster_lasts = await self._kv(KV_POSTER_LAST, {})
         changed = False
+        poster_changed = False
         for gid, enabled in states.items():
-            if not enabled or str(lasts.get(gid)) == stamp:
+            if not enabled:
                 continue
-            text = MESSAGE + "\n" + lottery_line(now) if with_lottery else MESSAGE
-            try:
-                await self.plugin.context.send_message(
-                    await self.umo_of(gid),
-                    MessageChain([Plain(text)]),
-                )
-            except Exception:
-                logger.warning("星订单播报发送失败：%s", gid, exc_info=True)
-                continue
-            lasts[str(gid)] = stamp
-            changed = True
-            logger.info("星订单播报：已发送 gid=%s %s", gid, stamp)
+            if str(lasts.get(gid)) != stamp:
+                text = MESSAGE + "\n" + lottery_line(now) if with_lottery else MESSAGE
+                try:
+                    await self.plugin.context.send_message(
+                        await self.umo_of(gid),
+                        MessageChain([Plain(text)]),
+                    )
+                except Exception:
+                    logger.warning("星订单播报发送失败：%s", gid, exc_info=True)
+                    continue
+                lasts[str(gid)] = stamp
+                changed = True
+                logger.info("星订单播报：已发送 gid=%s %s", gid, stamp)
+            if (
+                poster_due
+                and str(poster_lasts.get(gid)) != stamp
+                and str(lasts.get(gid)) == stamp
+            ):
+                if await self._send_poster(gid):
+                    poster_lasts[str(gid)] = stamp
+                    poster_changed = True
         if changed:
             await self._put(KV_LAST, lasts)
+        if poster_changed:
+            await self._put(KV_POSTER_LAST, poster_lasts)
+
+    async def _send_poster(self, gid: str) -> bool:
+        if not POSTER_PATH.is_file():
+            logger.warning("星订单跨年图片不存在：%s", POSTER_PATH)
+            return False
+        try:
+            await self.plugin.context.send_message(
+                await self.umo_of(gid),
+                MessageChain([Image.fromFileSystem(str(POSTER_PATH))]),
+            )
+        except Exception:
+            logger.warning("星订单跨年图片发送失败：%s", gid, exc_info=True)
+            return False
+        logger.info("星订单跨年图片：已发送 gid=%s", gid)
+        return True
