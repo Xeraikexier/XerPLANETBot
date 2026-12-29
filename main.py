@@ -100,6 +100,8 @@ IMAGE_ALIASES: dict[str, str] = {
     "问苗": "问苗",
     "星海": "星海",
     "星海探索": "星海",
+    "果王": "焕彩果王",
+    "焕彩果王": "焕彩果王",
     "日历": "日历",
     "活动日历": "日历",
 }
@@ -157,7 +159,7 @@ HELP_TEXT = """🌱 星布谷地助手
 /pl 每日市场 on|off|status　6:00 重置通知开关（管理员）
 
 图鉴
-/pl 小栖地｜礼物｜菜谱｜鲜花图鉴｜友邻房屋｜成就｜食材｜问苗｜星海｜日历　发送对应图片
+/pl 小栖地｜礼物｜菜谱｜鲜花图鉴｜友邻房屋｜成就｜食材｜问苗｜星海｜果王｜焕彩果王｜日历　发送对应图片
 /pl 杂交 花名　发送该花的杂交图，支持简称（如 /pl 杂交 大花马）
 /pl 杂交　查看现有杂交图列表
 
@@ -186,7 +188,7 @@ MARKET_HELP = """💰 格连市场
     "astrbot_plugin_xer_planetbot",
     "Xeraikexier",
     "星布谷地助手：扫码绑定、每日签到、资讯推送与图鉴",
-    "1.7.13",
+    "1.7.14",
 )
 class PlanetBot(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -574,6 +576,15 @@ class PlanetBot(Star):
                     return
                 for path in paths:
                     yield event.image_result(path)
+                return
+            if key == "焕彩果王":
+                paths = self._image_paths(key)
+                if not paths:
+                    yield event.plain_result("ℹ️ 还没有配置「焕彩果王」的图片。")
+                    return
+                yield event.chain_result(
+                    [Image.fromFileSystem(path) for path in paths],
+                )
                 return
             image_path = self._image_path(key)
             if not image_path:
